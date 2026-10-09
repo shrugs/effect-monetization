@@ -1,0 +1,56 @@
+{
+  "name": "effect-mppx",
+  "version": "0.1.0",
+  "description": "Effect HttpApi integration for MPP (Machine Payments Protocol), built on mppx",
+  "license": "MIT",
+  "author": "Matt Condon (shrugs)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shrugs/effect-mppx.git"
+  },
+  "keywords": [
+    "effect",
+    "mpp",
+    "mppx",
+    "payments",
+    "http-402",
+    "httpapi"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "prepare": "effect-tsgo patch --typescript --no-oxlint",
+    "build": "tsdown src/index.ts --format esm --dts --unbundle",
+    "check": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "effect": "^4.0.0",
+    "mppx": "^0.13.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@effect/tsgo": "0.48.0",
+    "@effect/vitest": "4.0.0",
+    "effect": "4.0.0",
+    "mppx": "0.13.4",
+    "tsdown": "^0.23.0",
+    "typescript": "^7.0.2",
+    "viem": "^2.57.4",
+    "vitest": "^5.0.3"
+  }
+}
