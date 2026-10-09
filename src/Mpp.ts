@@ -138,8 +138,16 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
       request: route,
       capturedRequest: { headers: new Headers(request.headers), method: request.method, url }
     }
+    // A rejected credential is a `PaymentError`; anything else (an RPC failure, a bug) is logged with its cause.
     const call = <A>(f: () => Promise<A>) =>
-      Effect.tryPromise({ try: f, catch: reason }).pipe(Effect.catch(paymentRequired))
+      Effect.tryPromise(f).pipe(
+        Effect.catch(({ cause }) =>
+          (cause instanceof Errors.PaymentError
+            ? Effect.void
+            : Effect.logWarning("effect-mppx: payment verification failed", cause)
+          ).pipe(Effect.andThen(paymentRequired(reason(cause))))
+        )
+      )
     const broadcast = call(() => mppx.broadcastCredential(credential, verifyOptions))
 
     const parsed = yield* Effect.try({
