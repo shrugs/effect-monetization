@@ -1,6 +1,6 @@
 {
   "name": "effect-mppx",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Effect HttpApi integration for MPP (Machine Payments Protocol), built on mppx",
   "license": "MIT",
   "author": "Matt Condon (shrugs)",
