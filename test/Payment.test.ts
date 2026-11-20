@@ -7,13 +7,25 @@
  * - the payment is settled before the handler runs, or when the handler fails (4xx);
  * - the result is returned although settlement failed, or without a `Payment-Receipt`;
  * - a method that cannot validate without settling (no `validate`) breaks instead of settling up front;
+ * - a `settle: "before"` endpoint runs the handler before the payment is taken, runs it although settlement failed,
+ *   or returns no `Payment-Receipt`; one without `settle` stops validating first;
+ * - `settle` leaks into mppx's charge options, changing the challenge or `x-payment-info`;
+ * - an infrastructure failure (not a `PaymentError`) during validation or settlement is blamed on the client as a 402
+ *   instead of a 5xx, or lets the handler run;
+ * - a credential whose payload does not match the method's schema is a 5xx instead of a 402;
+ * - the client disconnects mid-settlement and the interrupt abandons the broadcast, so the payment can land with
+ *   nothing observing it (no receipt, no error): settlement must run to completion before the interrupt takes effect;
+ * - `hasCredential` looks at a different header than `authorize` (`Authorization` vs `Payment-Authorization`);
+ * - a payment taken before the handler ran gets no `Payment-Receipt` because the handler failed or answered non-2xx;
+ * - an infrastructure failure is not logged at error level when the server's HTTP logger is off;
  * - the OpenAPI document lacks `x-payment-info` (in base units) or the 402 response on priced operations.
  */
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Path, Redacted, Schema } from "effect"
-import { Etag, HttpPlatform, HttpRouter, HttpServerResponse } from "effect/http"
+import { DateTime, Effect, Fiber, FileSystem, Layer, Logger, Path, Redacted, Schema, String as Str } from "effect"
+import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Challenge, Credential, Errors, Method, Receipt, z } from "mppx"
+
 import { Charge, Mpp, MppOpenApi, Payment } from "../src/index.ts"
 
 /** A deterministic charge method: the credential payload is `{ token }`, and "good" is the only valid token. */
@@ -23,7 +35,8 @@ const testCharge = Method.from({
   schema: {
     credential: { payload: z.object({ token: z.string() }) },
     request: z.pipe(
-      z.object({
+      // Loose, so an option that is not mppx's would show up in the challenge and in `x-payment-info`.
+      z.looseObject({
         amount: z.string(),
         currency: z.string(),
         decimals: z.number(),
@@ -31,25 +44,48 @@ const testCharge = Method.from({
         description: z.optional(z.string())
       }),
       z.transform(({ amount, decimals, ...rest }) => {
-        const [whole = "0", fraction = ""] = amount.split(".")
-        return { ...rest, amount: BigInt(whole + fraction.padEnd(decimals, "0")).toString() }
+        const [whole, fraction = ""] = Str.split(amount, ".")
+
+        return { ...rest, amount: BigInt(whole + Str.padEnd(decimals, "0")(fraction)).toString() }
       })
     )
   }
 })
 
-const makeLedger = () => ({ events: [] as Array<string>, failSettlement: false })
+const makeLedger = () => ({
+  events: Array.of<string>(),
+  failSettlement: false,
+  crashSettlement: false,
+  /** Levels of what was logged while serving. */
+  logs: Array.of<string>(),
+  /** What the validating method's broadcast waits for before settling. */
+  pending: Promise.resolve()
+})
+
 type Ledger = ReturnType<typeof makeLedger>
 
+/** "good" is valid, "crash" is an infrastructure failure, anything else is rejected. */
 const check = (ledger: Ledger, token: string) => {
   ledger.events.push("validate")
+
+  if (token === "crash") throw new Error("rpc timeout")
+
   if (token !== "good") throw new Errors.VerificationFailedError({ reason: "bad token" })
 }
 
 const settle = (ledger: Ledger) => {
   ledger.events.push("broadcast")
+
+  if (ledger.crashSettlement) throw new Error("rpc timeout")
+
   if (ledger.failSettlement) throw new Errors.VerificationFailedError({ reason: "insufficient funds" })
-  return Receipt.from({ method: "test", reference: "tx-1", status: "success", timestamp: new Date().toISOString() })
+
+  return Receipt.from({
+    method: "test",
+    reference: "tx-1",
+    status: "success",
+    timestamp: DateTime.formatIso(DateTime.nowUnsafe())
+  })
 }
 
 const defaults = { currency: "usd", decimals: 6, recipient: "acct_1" }
@@ -59,10 +95,15 @@ const validatingMethod = (ledger: Ledger) =>
     defaults,
     validate: async ({ credential, request }) => {
       check(ledger, credential.payload.token)
+
       return { challenge: credential.challenge, credential, details: {}, intent: "charge", method: "test", request }
     },
     // mppx runs `validate` again before `broadcast`.
-    broadcast: async () => settle(ledger)
+    broadcast: async () => {
+      await ledger.pending
+
+      return settle(ledger)
+    }
   })
 
 /** Like mppx's stripe charge: only `verify`, which settles. */
@@ -71,6 +112,7 @@ const verifyOnlyMethod = (ledger: Ledger) =>
     defaults,
     verify: async ({ credential }) => {
       check(ledger, credential.payload.token)
+
       return settle(ledger)
     }
   })
@@ -89,6 +131,18 @@ const Api = HttpApi.make("test")
         })
       )
       .add(HttpApiEndpoint.post("refuse", "/refuse", { success: Ok }).annotate(Charge, { amount: "0.002" }))
+      .add(
+        HttpApiEndpoint.post("upfront", "/upfront", { success: Ok }).annotate(Charge, {
+          amount: "0.002",
+          settle: "before"
+        })
+      )
+      .add(
+        HttpApiEndpoint.post("upfrontMissing", "/upfront-missing", {
+          success: Ok,
+          error: HttpApiError.NotFound
+        }).annotate(Charge, { amount: "0.002", settle: "before" })
+      )
       .add(
         HttpApiEndpoint.get("item", "/items/:id", { params: { id: Schema.String }, success: Ok }).annotate(Charge, {
           amount: "1.5",
@@ -110,6 +164,7 @@ const handler = (ledger: Ledger, method: typeof validatingMethod = validatingMet
       .handle("paid", () =>
         Effect.sync(() => {
           ledger.events.push("handler")
+
           return { ok: true }
         })
       )
@@ -117,25 +172,43 @@ const handler = (ledger: Ledger, method: typeof validatingMethod = validatingMet
       .handle("missing", () =>
         Effect.suspend(() => {
           ledger.events.push("handler")
-          return Effect.fail(new HttpApiError.NotFound())
+
+          return Effect.fail(HttpApiError.NotFound.make({}))
         })
       )
       .handle("refuse", () =>
         Effect.sync(() => {
           ledger.events.push("handler")
+
           return HttpServerResponse.text("no", { status: 409 })
+        })
+      )
+      .handle("upfront", () =>
+        Effect.sync(() => {
+          ledger.events.push("handler")
+
+          return { ok: true }
+        })
+      )
+      .handle("upfrontMissing", () =>
+        Effect.suspend(() => {
+          ledger.events.push("handler")
+
+          return Effect.fail(HttpApiError.NotFound.make({}))
         })
       )
       .handle("item", () => Effect.succeed({ ok: true }))
   )
+
   return HttpRouter.toWebHandler(
     HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ToolsLive),
       Layer.provide(Payment.layer),
       Layer.provide(
-        Mpp.layer({ methods: [method(ledger)], realm: "test.local", secretKey: Redacted.make("s".repeat(32)) })
+        Mpp.layer({ methods: [method(ledger)], realm: "test.local", secretKey: Redacted.make(Str.repeat(32)("s")) })
       ),
-      Layer.provide(PlatformServices)
+      Layer.provide(PlatformServices),
+      Layer.provide(Logger.layer([Logger.make(({ logLevel }) => void ledger.logs.push(logLevel))]))
     ),
     { disableLogger: true }
   )
@@ -148,6 +221,7 @@ const withServer = <A>(
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const ledger = makeLedger()
+
       return { ledger, web: handler(ledger, method) }
     }),
     ({ ledger, web }) =>
@@ -160,6 +234,7 @@ const withServer = <A>(
 /** Pays the first challenge of a 402 with `token`. */
 const pay = (response: Response, token: string) => {
   const challenge = Challenge.fromResponse(response)
+
   return Credential.serialize(Credential.from({ challenge, payload: { token } }))
 }
 
@@ -182,6 +257,7 @@ describe("Payment", () => {
         method: "POST",
         headers: { authorization: "Bearer app-token" }
       })
+
       assert.strictEqual(response.status, 402)
       const challenge = Challenge.fromResponse(response)
       assert.strictEqual(challenge.method, "test")
@@ -209,12 +285,14 @@ describe("Payment", () => {
   it.effect("rejects a forged credential", () =>
     withServer(async (fetch, ledger) => {
       const challenge = Challenge.fromResponse(await fetch("/paid"))
+
       const forged = Credential.serialize(
         Credential.from({
           challenge: { ...challenge, request: { ...challenge.request, amount: "1" } },
           payload: { token: "good" }
         })
       )
+
       const response = await fetch("/paid", { method: "POST", headers: { authorization: forged } })
       assert.strictEqual(response.status, 402)
       assert.deepStrictEqual(ledger.events, [])
@@ -282,39 +360,217 @@ describe("Payment", () => {
       assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "handler"])
     }, verifyOnlyMethod)
   )
+
+  it.effect('settles a settle: "before" endpoint before the handler and returns a receipt', () =>
+    withServer(async (fetch, ledger) => {
+      const response = await paid(fetch, "/upfront", "good")
+      assert.strictEqual(response.status, 200)
+      assert.strictEqual(Receipt.fromResponse(response).reference, "tx-1")
+      assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "handler"])
+    })
+  )
+
+  it.effect('does not run the handler of a settle: "before" endpoint when settlement fails', () =>
+    withServer(async (fetch, ledger) => {
+      ledger.failSettlement = true
+      const response = await paid(fetch, "/upfront", "good")
+      assert.strictEqual(response.status, 402)
+      assert.include((await response.json()).message, "insufficient funds")
+      assert.deepStrictEqual(ledger.events, ["validate", "broadcast"])
+    })
+  )
+
+  it.effect('keeps the payment of a settle: "before" endpoint when its handler fails (intended)', () =>
+    withServer(async (fetch, ledger) => {
+      const response = await paid(fetch, "/upfront-missing", "good")
+      assert.strictEqual(response.status, 404)
+      assert.strictEqual(Receipt.fromResponse(response).reference, "tx-1")
+      assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "handler"])
+    })
+  )
+
+  it.effect("returns a receipt with every response to a payment settled up front", () =>
+    withServer(async (fetch) => {
+      const failed = await paid(fetch, "/missing", "good")
+      assert.strictEqual(failed.status, 404)
+      assert.strictEqual(Receipt.fromResponse(failed).reference, "tx-1")
+      const refused = await paid(fetch, "/refuse", "good")
+      assert.strictEqual(refused.status, 409)
+      assert.strictEqual(Receipt.fromResponse(refused).reference, "tx-1")
+      assert.strictEqual(refused.headers.get("cache-control"), "private")
+    }, verifyOnlyMethod)
+  )
+
+  it.effect('challenges a settle: "before" endpoint as one without it', () =>
+    withServer(async (fetch) => {
+      const upfront = Challenge.fromResponse(await fetch("/upfront"))
+      const after = Challenge.fromResponse(await fetch("/paid"))
+      assert.deepStrictEqual(upfront.request, after.request)
+    })
+  )
+
+  it.effect("rejects a malformed credential", () =>
+    withServer(async (fetch, ledger) => {
+      const garbage = await fetch("/paid", { method: "POST", headers: { authorization: "Payment not-a-credential" } })
+      assert.strictEqual(garbage.status, 402)
+      const challenge = Challenge.fromResponse(await fetch("/paid"))
+      const badPayload = Credential.serialize(Credential.from({ challenge, payload: { token: 1 } }))
+      const response = await fetch("/paid", { method: "POST", headers: { authorization: badPayload } })
+      assert.strictEqual(response.status, 402)
+      assert.doesNotThrow(() => Challenge.fromResponse(response))
+      assert.deepStrictEqual(ledger.events, [])
+    })
+  )
+
+  it.effect("answers 5xx without running the handler when validation breaks", () =>
+    withServer(async (fetch, ledger) => {
+      const response = await paid(fetch, "/paid", "crash")
+      assert.strictEqual(response.status, 500)
+      assert.deepStrictEqual(ledger.events, ["validate"])
+      assert.deepStrictEqual(ledger.logs, ["Error"])
+    })
+  )
+
+  it.effect("answers 5xx, not 402, when settlement breaks", () =>
+    withServer(async (fetch, ledger) => {
+      ledger.crashSettlement = true
+      const response = await paid(fetch, "/paid", "good")
+      assert.strictEqual(response.status, 500)
+      assert.isNull(response.headers.get("payment-receipt"))
+      assert.deepStrictEqual(ledger.events, ["validate", "handler", "validate", "broadcast"])
+      assert.deepStrictEqual(ledger.logs, ["Error"])
+    })
+  )
+
+  it.live("finishes settlement before an interrupt takes effect", () => {
+    const ledger = makeLedger()
+    const { promise, resolve: release } = Promise.withResolvers<void>()
+
+    ledger.pending = promise
+    const tick = Effect.sleep("10 millis")
+
+    return Effect.gen(function* () {
+      const mpp = yield* Mpp
+
+      const authorize = (headers: Record<string, string>) =>
+        mpp
+          .authorize({ amount: "0.002" })
+          .pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              HttpServerRequest.fromWeb(new Request("http://test.local/paid", { method: "POST", headers }))
+            )
+          )
+
+      const [header = ""] = (yield* Effect.flip(authorize({}))).challenges
+      const credential = Credential.from({ challenge: Challenge.deserialize(header), payload: { token: "good" } })
+      const authorized = yield* authorize({ authorization: Credential.serialize(credential) })
+
+      const settling = yield* Effect.forkChild(authorized.settle(HttpServerResponse.empty()))
+      yield* tick
+
+      // The broadcast is now waiting on `pending`; the interrupt must wait for it.
+      const interrupting = yield* Effect.forkChild(
+        Effect.andThen(
+          Fiber.interrupt(settling),
+          Effect.sync(() => ledger.events.push("interrupted"))
+        )
+      )
+
+      yield* tick
+      release()
+      yield* Fiber.join(interrupting)
+      assert.deepStrictEqual(ledger.events, ["validate", "validate", "broadcast", "interrupted"])
+    }).pipe(
+      Effect.provide(
+        Mpp.layer({
+          methods: [validatingMethod(ledger)],
+          realm: "test.local",
+          secretKey: Redacted.make(Str.repeat(32)("s"))
+        })
+      )
+    )
+  })
+
+  it.effect("detects a credential only in the header authorize reads", () =>
+    Effect.gen(function* () {
+      const has = (requiresAuth: boolean, headers: Record<string, string>) =>
+        Effect.gen(function* () {
+          const mpp = yield* Mpp
+
+          return mpp.hasCredential(HttpServerRequest.fromWeb(new Request("http://test.local/paid", { headers })))
+        }).pipe(
+          Effect.provide(
+            Mpp.layer({
+              methods: [validatingMethod(makeLedger())],
+              requiresAuth,
+              secretKey: Redacted.make(Str.repeat(32)("s"))
+            })
+          )
+        )
+
+      const mixed = yield* has(false, { authorization: "Bearer app, Payment abc" })
+      const bearerOnly = yield* has(false, { authorization: "Bearer app" })
+      const paymentHeader = yield* has(false, { "payment-authorization": "Payment abc" })
+      const paymentHeaderRequiresAuth = yield* has(true, { "payment-authorization": "Payment abc" })
+      const authorizationRequiresAuth = yield* has(true, { authorization: "Payment abc" })
+      assert.isTrue(mixed)
+      assert.isFalse(bearerOnly)
+      assert.isFalse(paymentHeader)
+      assert.isTrue(paymentHeaderRequiresAuth)
+      assert.isFalse(authorizationRequiresAuth)
+    })
+  )
+})
+
+/** The parts of the OpenAPI document asserted on below; `fromApi`'s type has no extension keys. */
+const DocumentedOperation = Schema.Struct({
+  responses: Schema.Record(Schema.String, Schema.Unknown),
+  "x-payment-info": Schema.optional(Schema.Unknown)
+})
+
+const DocumentedSpec = Schema.Struct({
+  paths: Schema.Record(
+    Schema.String,
+    Schema.Struct({ get: Schema.optional(DocumentedOperation), post: Schema.optional(DocumentedOperation) })
+  ),
+  "x-service-info": Schema.Unknown
 })
 
 describe("MppOpenApi", () => {
-  it("documents priced operations", () => {
-    const spec = OpenApi.fromApi(
-      Api.annotate(
-        OpenApi.Transform,
-        MppOpenApi.transform(Api, {
-          methods: [validatingMethod(makeLedger())],
-          serviceInfo: { categories: ["test"] }
-        })
+  it.effect("documents priced operations", () =>
+    Effect.gen(function* () {
+      const spec = yield* Schema.decodeUnknownEffect(DocumentedSpec)(
+        OpenApi.fromApi(
+          MppOpenApi.annotate(Api, {
+            methods: [validatingMethod(makeLedger())],
+            serviceInfo: { categories: ["test"] }
+          })
+        )
       )
-    ) as unknown as {
-      paths: Record<string, Record<string, Record<string, Record<string, unknown>>>>
-      "x-service-info": unknown
-    }
-    assert.deepStrictEqual(spec.paths["/paid"]?.post?.["x-payment-info"], {
-      offers: [{ amount: "2000", currency: "usd", intent: "charge", method: "test", recipient: "acct_1" }]
+
+      assert.deepStrictEqual(spec.paths["/paid"]?.post?.["x-payment-info"], {
+        offers: [{ amount: "2000", currency: "usd", intent: "charge", method: "test", recipient: "acct_1" }]
+      })
+      assert.deepStrictEqual(spec.paths["/items/{id}"]?.get?.["x-payment-info"], {
+        offers: [
+          {
+            amount: "1500000",
+            currency: "usd",
+            description: "One item",
+            intent: "charge",
+            method: "test",
+            recipient: "acct_1"
+          }
+        ]
+      })
+      assert.deepStrictEqual(
+        spec.paths["/upfront"]?.post?.["x-payment-info"],
+        spec.paths["/paid"]?.post?.["x-payment-info"]
+      )
+      assert.property(spec.paths["/paid"]?.post?.responses, "402")
+      assert.notProperty(spec.paths["/free"]?.get, "x-payment-info")
+      assert.deepStrictEqual(spec["x-service-info"], { categories: ["test"] })
     })
-    assert.deepStrictEqual(spec.paths["/items/{id}"]?.get?.["x-payment-info"], {
-      offers: [
-        {
-          amount: "1500000",
-          currency: "usd",
-          description: "One item",
-          intent: "charge",
-          method: "test",
-          recipient: "acct_1"
-        }
-      ]
-    })
-    assert.property(spec.paths["/paid"]?.post?.responses, "402")
-    assert.notProperty(spec.paths["/free"]?.get, "x-payment-info")
-    assert.deepStrictEqual(spec["x-service-info"], { categories: ["test"] })
-  })
+  )
 })

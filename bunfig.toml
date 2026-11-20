@@ -1,0 +1,7 @@
+[fmt]
+printWidth = 120
+semi = false
+trailingComma = "none"
+sortImports = true
+ignorePatterns = ["tools/oxlint/anti-slop/**"]
+embeddedLanguageFormatting = "off"

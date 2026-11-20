@@ -4,6 +4,7 @@ import { Config, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { tempo } from "mppx/server"
+
 import { Charge, Mpp, MppOpenApi, Payment } from "../src/index.ts"
 
 const methods = [tempo.charge({ testnet: true, recipient: "0x62De3aB20Ee5Ec1c912967a99f14cC8e549dEddb" })]
@@ -21,10 +22,7 @@ const BaseApi = HttpApi.make("example")
   .middleware(Payment)
   .annotate(OpenApi.Title, "effect-mppx example")
 
-const Api = BaseApi.annotate(
-  OpenApi.Transform,
-  MppOpenApi.transform(BaseApi, { methods, serviceInfo: { categories: ["developer-tools"] } })
-)
+const Api = MppOpenApi.annotate(BaseApi, { methods, serviceInfo: { categories: ["developer-tools"] } })
 
 const FortuneLive = HttpApiBuilder.group(Api, "fortune", (handlers) =>
   handlers

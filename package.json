@@ -31,26 +31,29 @@
     "src"
   ],
   "scripts": {
-    "prepare": "effect-tsgo patch --typescript --no-oxlint",
+    "prepare": "effect-tsgo patch --typescript --oxlint",
     "build": "tsdown src/index.ts --format esm --dts --unbundle",
-    "check": "biome check .",
-    "format": "biome check --write .",
+    "check": "bun fmt --check && bun run lint",
+    "lint": "bun --bun oxlint",
+    "format": "bun fmt",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },
   "peerDependencies": {
     "effect": "^4.0.0",
-    "mppx": "^0.13.4"
+    "mppx": "^0.21.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
-    "@effect/tsgo": "0.48.0",
-    "@effect/vitest": "4.0.0",
-    "effect": "4.0.0",
-    "mppx": "0.13.4",
-    "tsdown": "^0.23.0",
+    "@effect/tsgo": "0.73.2",
+    "@effect/vitest": "4.1.5",
+    "@oxlint/plugins": "1.94.0",
+    "effect": "4.1.5",
+    "mppx": "0.21.1",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
+    "tsdown": "^0.23.7",
     "typescript": "^7.0.2",
-    "viem": "^2.57.4",
-    "vitest": "^5.0.3"
+    "viem": "^2.58.2",
+    "vitest": "^5.1.1"
   }
 }
