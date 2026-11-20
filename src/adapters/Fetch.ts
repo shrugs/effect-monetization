@@ -1,26 +1,25 @@
 import { Effect, Record } from "effect"
 
 import { Carrier, Monetization, type PaymentRequired, type Price, type Receipt } from "../Monetization.ts"
+import { challengeOf, privateCacheControl } from "./internal.ts"
 
 /** `response` with the receipt's headers, marked private: receipts are per client. */
 export const stamp = (response: Response, receipt: Receipt): Response => {
   const headers = new Headers(response.headers)
-  const cacheControl = headers.get("cache-control")
 
   for (const [name, value] of Record.toEntries(receipt.headers)) headers.set(name, value)
 
-  if (cacheControl === null) headers.set("cache-control", "private")
-  else if (!/\bprivate\b/i.test(cacheControl)) headers.set("cache-control", `${cacheControl}, private`)
+  headers.set("cache-control", privateCacheControl(headers.get("cache-control")))
 
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
 /** The 402 that answers an unpaid request: each rail's challenge header, and the challenges as JSON. */
-export const challenge = (error: PaymentRequired): Response =>
-  Response.json(
-    { message: error.message, data: error.data },
-    { status: 402, headers: { ...error.headers, "cache-control": "no-store" } }
-  )
+export const challenge = (error: PaymentRequired): Response => {
+  const { body, headers } = challengeOf(error)
+
+  return Response.json(body, { status: 402, headers })
+}
 
 /**
  * Takes the payment a hand-routed `Request` carries for `price`, before the work: `stamp` the response with the

@@ -5,7 +5,6 @@
  * - an invalid credential (bad payload, forged challenge, another route's challenge) is accepted;
  * - the handler runs before the payment is taken, or although settlement failed;
  * - a paid response, a failed one included (the handler failed or answered non-2xx), carries no `Payment-Receipt`;
- * - a method that cannot validate without settling (no `validate`) breaks;
  * - an infrastructure failure (not a `PaymentError`) during validation or settlement is blamed on the client as a 402
  *   instead of a 5xx, or lets the handler run;
  * - a credential whose payload does not match the method's schema is a 5xx instead of a 402;
@@ -22,7 +21,8 @@ import { Challenge, Credential, Errors, Method, Receipt, z } from "mppx"
 
 import { Charge, Payment } from "../src/http-api.ts"
 import { Carrier, Monetization } from "../src/index.ts"
-import { Mpp, MppOpenApi } from "../src/mpp.ts"
+import { MppOpenApi } from "../src/mpp-openapi.ts"
+import { Mpp } from "../src/mpp.ts"
 
 /** A deterministic charge method: the credential payload is `{ token }`, and "good" is the only valid token. */
 const testCharge = Method.from({
@@ -102,17 +102,6 @@ const validatingMethod = (ledger: Ledger) =>
     }
   })
 
-/** Like mppx's stripe charge: only `verify`, which settles. */
-const verifyOnlyMethod = (ledger: Ledger) =>
-  Method.toServer(testCharge, {
-    defaults,
-    verify: async ({ credential }) => {
-      check(ledger, credential.payload.token)
-
-      return settle(ledger)
-    }
-  })
-
 const Ok = Schema.Struct({ ok: Schema.Boolean })
 
 const Api = HttpApi.make("test")
@@ -141,7 +130,7 @@ const PlatformServices = Layer.mergeAll(Path.layer, Etag.layerWeak, HttpPlatform
   Layer.provideMerge(FileSystem.layerNoop({}))
 )
 
-const handler = (ledger: Ledger, method: typeof validatingMethod = validatingMethod) => {
+const handler = (ledger: Ledger) => {
   const ToolsLive = HttpApiBuilder.group(Api, "tools", (handlers) =>
     handlers
       .handle("free", () => Effect.succeed({ ok: true }))
@@ -176,7 +165,7 @@ const handler = (ledger: Ledger, method: typeof validatingMethod = validatingMet
       Layer.provide(Payment.layer),
       Layer.provide(
         Mpp.layer({
-          methods: [method(ledger)],
+          methods: [validatingMethod(ledger)],
           realm: "test.local",
           secretKey: Redacted.make(Str.repeat(32)("s"))
         }).pipe(Layer.provideMerge(Monetization.layer))
@@ -189,14 +178,13 @@ const handler = (ledger: Ledger, method: typeof validatingMethod = validatingMet
 }
 
 const withServer = <A>(
-  use: (fetch: (path: string, init?: RequestInit) => Promise<Response>, ledger: Ledger) => Promise<A>,
-  method?: typeof validatingMethod
+  use: (fetch: (path: string, init?: RequestInit) => Promise<Response>, ledger: Ledger) => Promise<A>
 ) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const ledger = makeLedger()
 
-      return { ledger, web: handler(ledger, method) }
+      return { ledger, web: handler(ledger) }
     }),
     ({ ledger, web }) =>
       Effect.promise(() =>
@@ -316,15 +304,6 @@ describe("Payment", () => {
       assert.strictEqual(refused.headers.get("cache-control"), "private")
       assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "handler", "validate", "broadcast", "handler"])
     })
-  )
-
-  it.effect("takes the payment with a method that cannot validate", () =>
-    withServer(async (fetch, ledger) => {
-      const response = await paid(fetch, "/paid", "good")
-      assert.strictEqual(response.status, 200)
-      assert.strictEqual(Receipt.fromResponse(response).reference, "tx-1")
-      assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "handler"])
-    }, verifyOnlyMethod)
   )
 
   it.effect("rejects a malformed credential", () =>

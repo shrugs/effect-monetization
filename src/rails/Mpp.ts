@@ -1,10 +1,10 @@
-import { Array, Cause, Config, Effect, Layer, Option, Record, Redacted, String as Str } from "effect"
+import { Array, Cause, Config, Effect, type Layer, Option, Redacted, String as Str } from "effect"
 import { Challenge, Credential, Errors, Mcp, Receipt } from "mppx"
 import { Mppx, type Transport } from "mppx/server"
 
-import { chargeHandler, chargeRequest } from "../internal.ts"
-import { Carrier, Monetization, type Offer, plain, type Price, type Rail, Refused } from "../Monetization.ts"
-import type * as Monetized from "../Monetization.ts"
+import { defined } from "../internal.ts"
+import { Carrier, Monetization, type Offer, type Price, type Rail, Refused } from "../Monetization.ts"
+import { chargeHandler, chargeRequest } from "./mppx.ts"
 
 /** `Mppx.create` options; the secret key comes as a `Redacted` or a `Config` of one. */
 export type MppOptions = Omit<Mppx.create.Config<Mppx.Methods, Transport.Http>, "secretKey" | "transport"> & {
@@ -38,12 +38,7 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     const { method, url, scope } = route(carrier)
 
     // Without its undefined fields: mppx reads a present `expires` as the offer's, even when it is undefined.
-    const handler = charge(
-      Record.filter(
-        { ...chargeRequest(price), scope, expires: price.expires, meta: price.meta },
-        (value) => value !== undefined
-      )
-    )
+    const handler = charge(defined({ ...chargeRequest(price), scope, expires: price.expires, meta: price.meta }))
 
     // Without a credential, mppx answers one challenge per offered method.
     return Effect.promise(() => handler(new Request(url, { method }))).pipe(
@@ -56,18 +51,15 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
   }
 
   const offer = (price: Price, carrier: Carrier): Effect.Effect<Offer> =>
-    Effect.flatMap(challenges(price, carrier), (offered) =>
+    Effect.map(challenges(price, carrier), (offered) =>
       Carrier.$match(carrier, {
         Http: () => {
           const serialized = Array.map(offered, Challenge.serialize)
 
           // Several challenges share one header, comma-separated (RFC 9110 §11.6.1), as mppx merges them.
-          return Effect.succeed({
-            headers: { "www-authenticate": Array.join(serialized, ", ") },
-            data: { challenges: serialized }
-          })
+          return { headers: { "www-authenticate": Array.join(serialized, ", ") }, data: { challenges: serialized } }
         },
-        Mcp: () => Effect.map(plain({ httpStatus: 402, challenges: offered }), (data) => ({ headers: {}, data }))
+        Mcp: () => ({ headers: {}, data: { httpStatus: 402, challenges: offered } })
       })
     )
 
@@ -98,40 +90,15 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     const verifyOptions: Mppx.VerifyCredentialOptions = {
       scope,
       // The request fields the challenge is bound to; mppx also picks the method by them.
-      request: Record.filter({ amount: price.amount, externalId: price.externalId }, (value) => value !== undefined),
+      request: defined({ amount: price.amount, externalId: price.externalId }),
       capturedRequest: { headers, method, url },
       meta: price.meta
     }
-
-    // A rejected credential is a `PaymentError`, so a refusal; anything else (an RPC failure, a bug) is logged and
-    // is a defect, so a 5xx.
-    const call = <A>(f: () => Promise<A>) =>
-      Effect.tryPromise({
-        try: f,
-        catch: (cause) => (cause instanceof Errors.PaymentError ? cause : new Cause.UnknownError(cause))
-      }).pipe(
-        Effect.catch((error) =>
-          error instanceof Errors.PaymentError
-            ? Effect.fail(Refused.make({ reason: error.message }))
-            : Effect.logError("effect-monetization: payment verification failed", error.cause).pipe(
-                Effect.andThen(Effect.die(error.cause))
-              )
-        )
-      )
 
     const parsed = yield* Effect.try({
       try: () => Credential.deserialize(credential),
       catch: () => Refused.make({ reason: "Malformed payment credential" })
     })
-
-    const receiptOf = (receipt: Receipt.Receipt) =>
-      Effect.map(plain({ ...receipt, challengeId: parsed.challenge.id }), (carried): Monetized.Receipt => ({
-        rail: "mpp",
-        reference: receipt.reference,
-        payer: payerOf(parsed.source),
-        headers: { "payment-receipt": Receipt.serialize(receipt) },
-        meta: { [Mcp.receiptMetaKey]: carried }
-      }))
 
     const matching = Array.filter(
       methods,
@@ -143,9 +110,27 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
       return yield* Refused.make({ reason: new Errors.InvalidPayloadError().message })
     }
 
-    const receipt = yield* call(() => mppx.broadcastCredential(credential, verifyOptions))
+    // A rejected credential is a `PaymentError`, so a refusal; anything else (an RPC failure, a bug) is logged and
+    // is a defect, so a 5xx.
+    const receipt = yield* Effect.tryPromise({
+      try: () => mppx.broadcastCredential(credential, verifyOptions),
+      catch: (cause) =>
+        cause instanceof Errors.PaymentError ? Refused.make({ reason: cause.message }) : new Cause.UnknownError(cause)
+    }).pipe(
+      Effect.catchTag("UnknownError", (error) =>
+        Effect.logError("effect-monetization: payment verification failed", error.cause).pipe(
+          Effect.andThen(Effect.die(error.cause))
+        )
+      )
+    )
 
-    return yield* Effect.asSome(receiptOf(receipt))
+    return Option.some({
+      rail: "mpp",
+      reference: receipt.reference,
+      payer: payerOf(parsed.source),
+      headers: { "payment-receipt": Receipt.serialize(receipt) },
+      meta: { [Mcp.receiptMetaKey]: { ...receipt, challengeId: parsed.challenge.id } }
+    })
   })
 
   return { name: "mpp", offer, settle } satisfies Rail
@@ -158,12 +143,4 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
  * `challenges`, `_meta["org.paymentauth/credential"]` and `_meta["org.paymentauth/receipt"]`.
  */
 export const layer = (options: MppOptions): Layer.Layer<never, Config.ConfigError, Monetization> =>
-  Layer.effectDiscard(
-    Effect.gen(function* () {
-      const monetization = yield* Monetization
-
-      const rail = yield* make(options)
-
-      yield* monetization.register(rail)
-    })
-  )
+  Monetization.rail(make(options))

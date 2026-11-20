@@ -1,16 +1,18 @@
-import { Context, Effect, Layer, Option, Record, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema } from "effect"
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiMiddleware, HttpApiSchema } from "effect/http-api"
 
+import { defined } from "../internal.ts"
 import { Carrier, Monetization, Paid, PaymentRequired, type Price, type Receipt } from "../Monetization.ts"
+import { challengeOf, privateCacheControl } from "./internal.ts"
 
 /** Endpoint annotation that puts a price on it: `HttpApiEndpoint.post(...).annotate(Charge, { amount: "0.002" })`. */
 export class Charge extends Context.Service<Charge, Price>()("effect-monetization/adapters/HttpApi/Charge") {}
 
-const defined = (headers: Readonly<Record<string, string | undefined>>): Record<string, string> =>
-  Record.filter(headers, (value) => value !== undefined)
-
-/** `PaymentRequired` as a 402 with each rail's challenge header; the error of `Payment`. */
+/**
+ * `PaymentRequired` as generated clients and OpenAPI see it; the error of `Payment`. A client decodes the two rails'
+ * challenge headers named here; every rail's challenge is also in `data`.
+ */
 export const PaymentRequiredResponse = PaymentRequired.pipe(
   HttpApiSchema.encodeToWithHeaders(
     {
@@ -24,10 +26,9 @@ export const PaymentRequiredResponse = PaymentRequired.pipe(
       }
     },
     {
-      decode: ({ body, headers }) =>
-        PaymentRequired.make({ message: body.message, data: body.data, headers: defined(headers) }),
+      decode: ({ body, headers }) => PaymentRequired.make({ ...body, headers: defined(headers) }),
       encode: (error) => ({
-        body: { message: error.message, data: error.data },
+        body: challengeOf(error).body,
         headers: defined({
           "www-authenticate": error.headers["www-authenticate"],
           "payment-required": error.headers["payment-required"]
@@ -37,20 +38,18 @@ export const PaymentRequiredResponse = PaymentRequired.pipe(
   )
 )
 
-const stamp = (response: HttpServerResponse.HttpServerResponse, receipt: Receipt) => {
-  const cacheControl = response.headers["cache-control"]
+/** The 402 itself, with every rail's challenge header. */
+const challenge = (error: PaymentRequired) => {
+  const { body, headers } = challengeOf(error)
 
-  return HttpServerResponse.setHeaders(response, {
-    ...receipt.headers,
-    // Receipts are per client.
-    "cache-control":
-      cacheControl === undefined
-        ? "private"
-        : /\bprivate\b/i.test(cacheControl)
-          ? cacheControl
-          : `${cacheControl}, private`
-  })
+  return HttpServerResponse.jsonUnsafe(body, { status: 402, headers })
 }
+
+const stamp = (response: HttpServerResponse.HttpServerResponse, receipt: Receipt) =>
+  HttpServerResponse.setHeaders(response, {
+    ...receipt.headers,
+    "cache-control": privateCacheControl(response.headers["cache-control"])
+  })
 
 /**
  * Charges every endpoint annotated with `Charge`; others pass through. The payment is taken before the handler runs,
@@ -79,12 +78,15 @@ export class Payment extends HttpApiMiddleware.Service<Payment>()("effect-moneti
 
         const carrier = Carrier.Http({ method: request.method, url, headers: new Headers(request.headers) })
 
-        const receipt = yield* monetization.pay(price, carrier)
-
-        // The payment is taken, so whatever is answered carries the receipt, a failure included.
-        yield* HttpEffect.appendPreResponseHandler((_, response) => Effect.succeed(stamp(response, receipt)))
-
-        return yield* Effect.provideService(httpEffect, Paid, receipt)
+        return yield* Effect.matchEffect(monetization.pay(price, carrier), {
+          onFailure: (error) => Effect.succeed(challenge(error)),
+          // The payment is taken, so whatever is answered carries the receipt, a failure included.
+          onSuccess: (receipt) =>
+            Effect.andThen(
+              HttpEffect.appendPreResponseHandler((_, response) => Effect.succeed(stamp(response, receipt))),
+              Effect.provideService(httpEffect, Paid, receipt)
+            )
+        })
       })
     })
   })

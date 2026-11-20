@@ -2,9 +2,9 @@ import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymen
 import { type FacilitatorConfig, HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server"
 import type { Network, PaymentPayload } from "@x402/core/types"
 import { ExactEvmScheme } from "@x402/evm/exact/server"
-import { Cause, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { Cause, Effect, type Layer, Option, Schema, String as Str } from "effect"
 
-import { Carrier, Monetization, type Offer, plain, type Price, type Rail, Refused } from "../Monetization.ts"
+import { Carrier, Monetization, type Offer, type Price, type Rail, Refused } from "../Monetization.ts"
 
 export interface X402Options {
   /** The address paid. */
@@ -21,25 +21,37 @@ export const PAYMENT_META = "x402/payment"
 
 export const RESPONSE_META = "x402/payment-response"
 
-/** x402's PaymentPayload, as `_meta["x402/payment"]` carries it; the facilitator checks the signature and the rest. */
+/** Where a paid resource is, and what it is. */
+const ResourceInfo = Schema.Struct({
+  url: Schema.NonEmptyString,
+  description: Schema.optionalKey(Schema.String),
+  mimeType: Schema.optionalKey(Schema.String),
+  serviceName: Schema.optionalKey(Schema.String),
+  tags: Schema.optionalKey(Schema.mutable(Schema.Array(Schema.String))),
+  iconUrl: Schema.optionalKey(Schema.String)
+})
+
+/** The offer a payer took: one of a challenge's `accepts`. */
+const PaymentRequirements = Schema.Struct({
+  scheme: Schema.NonEmptyString,
+  /** CAIP-2: `eip155:8453`. */
+  network: Schema.TemplateLiteral([Schema.String, ":", Schema.String]),
+  asset: Schema.NonEmptyString,
+  /** In the asset's base units. */
+  amount: Schema.NonEmptyString,
+  payTo: Schema.NonEmptyString,
+  maxTimeoutSeconds: Schema.Finite.check(Schema.isGreaterThan(0)),
+  extra: Schema.Record(Schema.String, Schema.Unknown)
+})
+
+/**
+ * x402 v2's PaymentPayload, as `_meta["x402/payment"]` carries it. Only its shape is checked here: the scheme's
+ * `payload` (the signature) and everything it commits to are the facilitator's to verify.
+ */
 const Payload = Schema.Struct({
-  x402Version: Schema.Finite,
-  resource: Schema.optionalKey(
-    Schema.Struct({
-      url: Schema.String,
-      description: Schema.optionalKey(Schema.String),
-      mimeType: Schema.optionalKey(Schema.String)
-    })
-  ),
-  accepted: Schema.Struct({
-    scheme: Schema.String,
-    network: Schema.TemplateLiteral([Schema.String, ":", Schema.String]),
-    asset: Schema.String,
-    amount: Schema.String,
-    payTo: Schema.String,
-    maxTimeoutSeconds: Schema.Finite,
-    extra: Schema.Record(Schema.String, Schema.Unknown)
-  }),
+  x402Version: Schema.Literal(2),
+  resource: Schema.optionalKey(ResourceInfo),
+  accepted: PaymentRequirements,
   payload: Schema.Record(Schema.String, Schema.Unknown),
   extensions: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
 })
@@ -68,29 +80,29 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
     )
   })
 
-  // Started by the first call, not with the layer, so a facilitator outage fails payments and not the whole app; a
-  // failed start is tried again by the next call.
   const [server, invalidate] = yield* Effect.cachedInvalidateWithTTL(start, "1 day")
   const started = Effect.onError(server, () => invalidate)
 
-  const requirements = (price: Price) =>
-    Effect.flatMap(started, (server) =>
-      call(() =>
-        server.buildPaymentRequirements({
-          scheme: "exact",
-          payTo: options.recipient,
-          price: `$${price.amount}`,
-          network: options.network,
-          maxTimeoutSeconds: options.maxTimeoutSeconds ?? 300
-        })
-      )
+  // Started with the layer, so the first call doesn't wait for it, but in the background, so a facilitator outage
+  // fails payments and not the whole app; a failed start is tried again by the next call.
+  yield* Effect.forkScoped(Effect.ignoreCause(started))
+
+  const requirements = (server: x402ResourceServer, price: Price) =>
+    call(() =>
+      server.buildPaymentRequirements({
+        scheme: "exact",
+        payTo: options.recipient,
+        price: `$${price.amount}`,
+        network: options.network,
+        maxTimeoutSeconds: options.maxTimeoutSeconds ?? 300
+      })
     )
 
   const resourceUrl = Carrier.$match({ Http: ({ url }) => url.href, Mcp: ({ tool }) => `mcp://tool/${tool}` })
 
   const offer = Effect.fn("X402.offer")(function* (price: Price, carrier: Carrier, reason: string) {
-    const accepts = yield* requirements(price)
     const server = yield* started
+    const accepts = yield* requirements(server, price)
 
     const required = yield* call(() =>
       server.createPaymentRequiredResponse(
@@ -105,7 +117,7 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
         Http: () => ({ "payment-required": encodePaymentRequiredHeader(required) }),
         Mcp: () => ({})
       }),
-      data: yield* plain(required)
+      data: required
     } satisfies Offer
   })
 
@@ -136,7 +148,7 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
     if (Option.isNone(carried)) return Option.none()
     const payload = carried.value
     const server = yield* started
-    const accepts = yield* requirements(price)
+    const accepts = yield* requirements(server, price)
     const matched = server.findMatchingRequirements(accepts, payload)
 
     if (matched === undefined) {
@@ -159,14 +171,12 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
       })
     }
 
-    const response = yield* plain(settled)
-
     return Option.some({
       rail: "x402",
       reference: settled.transaction,
       payer: settled.payer ?? verified.payer ?? null,
       headers: { "payment-response": encodePaymentResponseHeader(settled) },
-      meta: { [RESPONSE_META]: response }
+      meta: { [RESPONSE_META]: settled }
     })
   })
 
@@ -179,13 +189,4 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
  * `PAYMENT-SIGNATURE` and the receipt `PAYMENT-RESPONSE`; over MCP they are the 402's data, `_meta["x402/payment"]`
  * and `_meta["x402/payment-response"]`. A price's `externalId`, `expires` and `meta` aren't bound into the payment.
  */
-export const layer = (options: X402Options): Layer.Layer<never, never, Monetization> =>
-  Layer.effectDiscard(
-    Effect.gen(function* () {
-      const monetization = yield* Monetization
-
-      const rail = yield* make(options)
-
-      yield* monetization.register(rail)
-    })
-  )
+export const layer = (options: X402Options): Layer.Layer<never, never, Monetization> => Monetization.rail(make(options))

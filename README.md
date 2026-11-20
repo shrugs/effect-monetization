@@ -71,7 +71,7 @@ Endpoints without `Charge` pass through. A request without a credential gets a 4
 
 The client pays even if the handler then fails, so a paid handler should fail rarely and refund when it does.
 
-`MppOpenApi.annotate(Api, { methods })` from `effect-monetization/mpp` documents MPP's `x-payment-info` and the 402 on every priced operation.
+`MppOpenApi.annotate(Api, { methods })` from `effect-monetization/mpp-openapi` documents MPP's `x-payment-info` and the 402 on every priced operation.
 
 ## MCP tools
 

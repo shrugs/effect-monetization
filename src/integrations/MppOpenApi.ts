@@ -4,7 +4,7 @@ import { generate, type ServiceInfo } from "mppx/discovery"
 import { Mppx } from "mppx/server"
 
 import { Charge } from "../adapters/HttpApi.ts"
-import { chargeHandler, chargeRequest } from "../internal.ts"
+import { chargeHandler, chargeRequest } from "../rails/mppx.ts"
 
 type Operation = { "x-payment-info"?: unknown; responses?: OpenApi.OpenAPISpecResponses }
 

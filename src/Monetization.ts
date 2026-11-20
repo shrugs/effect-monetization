@@ -1,6 +1,4 @@
-import { Array, Context, Data, Effect, Layer, Option, Schema } from "effect"
-
-export type Json = Schema.Json
+import { Array, Context, Data, Effect, Layer, Option, Order, Record, Schema, type Scope } from "effect"
 
 export type JsonObject = Schema.JsonObject
 
@@ -9,7 +7,7 @@ const JsonObjectText = Schema.fromJsonString(Schema.Record(Schema.String, Schema
 const UnknownText = Schema.fromJsonString(Schema.Unknown)
 
 /** `value` as plain JSON: payment SDKs leave `undefined` fields in, which MCP's encoder refuses. */
-export const plain = <A>(value: A): Effect.Effect<JsonObject> =>
+const plain = <A>(value: A): Effect.Effect<JsonObject> =>
   Schema.encodeEffect(UnknownText)(value).pipe(Effect.flatMap(Schema.decodeEffect(JsonObjectText)), Effect.orDie)
 
 /** What a call costs, in US dollars (`amount: "0.002"`). Each rail charges it in its own dollar stablecoin. */
@@ -26,16 +24,19 @@ export interface Price {
 /** Where a call's payment travels: HTTP headers, or the `_meta` of an MCP tool call. */
 export type Carrier = Data.TaggedEnum<{
   Http: { readonly method: string; readonly url: URL; readonly headers: Headers }
-  /** `host` is the MCP server's hostname. */
-  Mcp: { readonly tool: string; readonly meta: JsonObject; readonly host: string }
+  /** `meta` is the call's `_meta` as it was sent; `host` is the MCP server's hostname. */
+  Mcp: { readonly tool: string; readonly meta: Readonly<Record<string, unknown>>; readonly host: string }
 }>
 
 export const Carrier = Data.taggedEnum<Carrier>()
 
-/** One rail's part of a payment challenge: HTTP response headers, and fields of the 402's data. */
+/**
+ * One rail's part of a payment challenge: HTTP response headers, and fields of the 402's data. `data` can be what a
+ * payment SDK returned: `Monetization` makes it plain JSON.
+ */
 export interface Offer {
   readonly headers: Readonly<Record<string, string>>
-  readonly data: JsonObject
+  readonly data: Readonly<Record<string, unknown>>
 }
 
 /** A settled payment. `headers` (over HTTP) or `meta` (an MCP result's `_meta`) carry the rail's receipt to the payer. */
@@ -49,6 +50,11 @@ export interface Receipt {
   readonly meta: JsonObject
 }
 
+/** What a rail settled: a `Receipt` whose `meta` `Monetization` has yet to make plain JSON. */
+export interface Settlement extends Omit<Receipt, "meta"> {
+  readonly meta: Readonly<Record<string, unknown>>
+}
+
 /** A rail turned a credential down; `reason` is for the payer. */
 export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   reason: Schema.String
@@ -56,11 +62,12 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
 
 /** A payment protocol. Rails register with `Monetization`; each reads only its own credential off a carrier. */
 export interface Rail {
+  /** Orders the rails: they are offered, and their credentials read, by name. */
   readonly name: string
   /** This rail's challenge for `price`; `reason` says why a credential was just refused. */
   readonly offer: (price: Price, carrier: Carrier, reason: string) => Effect.Effect<Offer>
   /** Takes the payment the carrier's credential makes; `None` when it carries none for this rail. */
-  readonly settle: (price: Price, carrier: Carrier) => Effect.Effect<Option.Option<Receipt>, Refused>
+  readonly settle: (price: Price, carrier: Carrier) => Effect.Effect<Option.Option<Settlement>, Refused>
 }
 
 /** Pay with one of the offers and retry. `headers` and `data` merge every open rail's challenge. */
@@ -77,41 +84,67 @@ export class PaymentRequired extends Schema.TaggedError<PaymentRequired, { reado
 /** The payment taken for the current call, for its handler to read. */
 export class Paid extends Context.Service<Paid, Receipt>()("effect-monetization/Monetization/Paid") {}
 
+const byName = Order.mapInput(Order.String, (rail: Rail) => rail.name)
+
+/** The rails' records as one. A key two rails set is an error, logged; the later rail's value is kept. */
+const merged = Effect.fnUntraced(function* <A>(what: string, records: ReadonlyArray<Readonly<Record<string, A>>>) {
+  const keys = Array.flatMap(records, Record.keys)
+  const shared = Array.dedupe(Array.filter(keys, (key, index) => keys.indexOf(key) !== index))
+
+  if (shared.length > 0) {
+    yield* Effect.logError(`effect-monetization: two rails set the same ${what}`).pipe(
+      Effect.annotateLogs({ keys: shared })
+    )
+  }
+
+  return Array.reduce(records, Record.empty<string, A>(), (all, record) => ({ ...all, ...record }))
+})
+
+const carried = (settlement: Settlement) =>
+  Effect.map(plain(settlement.meta), (meta): Receipt => ({ ...settlement, meta }))
+
 const make = Effect.sync(() => {
-  const rails = Array.empty<Rail>()
+  // Kept by name, so which rail goes first doesn't depend on the order their layers were built in.
+  let rails = Array.empty<Rail>()
 
-  const required = Effect.fnUntraced(function* (price: Price, carrier: Carrier, reason: Option.Option<string>) {
-    const message = Option.getOrElse(reason, () => "Payment required")
-
+  /** Fails with every rail's challenge; `message` says why a credential was just refused. */
+  const required = Effect.fnUntraced(function* (price: Price, carrier: Carrier, message = "Payment required") {
     const offers = yield* Effect.forEach(rails, (rail) => rail.offer(price, carrier, message), {
       concurrency: "unbounded"
     })
 
-    return PaymentRequired.make({
-      message,
-      headers: Object.assign({}, ...Array.map(offers, (offer) => offer.headers)),
-      data: Object.assign({}, ...Array.map(offers, (offer) => offer.data))
-    })
-  })
+    const headers = yield* merged(
+      "challenge header",
+      Array.map(offers, (offer) => offer.headers)
+    )
 
-  const refuse = (price: Price, carrier: Carrier) => (refused: Refused) =>
-    Effect.flatMap(required(price, carrier, Option.some(refused.reason)), Effect.fail)
+    const data = yield* merged(
+      "challenge data key",
+      Array.map(offers, (offer) => offer.data)
+    )
+
+    return yield* PaymentRequired.make({ message, headers, data: yield* plain(data) })
+  })
 
   const pay = Effect.fn("Monetization.pay")(function* (price: Price, carrier: Carrier) {
     for (const rail of rails) {
       // Uninterruptible: once started, the payment may land, so a client disconnect must not abandon it.
-      const receipt = yield* rail
-        .settle(price, carrier)
-        .pipe(Effect.catch(refuse(price, carrier)), Effect.uninterruptible)
+      const settled = yield* rail.settle(price, carrier).pipe(
+        Effect.catch((refused) => required(price, carrier, refused.reason)),
+        Effect.uninterruptible
+      )
 
-      if (Option.isSome(receipt)) return receipt.value
+      if (Option.isSome(settled)) return yield* carried(settled.value)
     }
 
-    return yield* Effect.flatMap(required(price, carrier, Option.none()), Effect.fail)
+    return yield* required(price, carrier)
   })
 
   return {
-    register: (rail: Rail) => Effect.sync(() => void rails.push(rail)),
+    register: (rail: Rail) =>
+      Effect.sync(() => {
+        rails = Array.sort(Array.append(rails, rail), byName)
+      }),
     pay
   }
 })
@@ -123,7 +156,7 @@ const make = Effect.sync(() => {
 export class Monetization extends Context.Service<
   Monetization,
   {
-    /** Opens a rail. Rails are offered, and their credentials read, in the order they registered. */
+    /** Opens a rail. Rails are offered, and their credentials read, in the order of their names. */
     readonly register: (rail: Rail) => Effect.Effect<void>
     /**
      * Takes the payment the carrier's credential makes for `price`, before the work it pays for. No credential, or
@@ -136,4 +169,18 @@ export class Monetization extends Context.Service<
   static readonly make = make
 
   static readonly layer = Layer.effect(this, this.make)
+
+  /** The layer that opens the rail `make` builds. */
+  static readonly rail = <E, R>(
+    make: Effect.Effect<Rail, E, R>
+  ): Layer.Layer<never, E, Exclude<R, Scope.Scope> | Monetization> =>
+    Layer.effectDiscard(
+      Effect.gen(function* () {
+        const monetization = yield* Monetization
+
+        const rail = yield* make
+
+        yield* monetization.register(rail)
+      })
+    )
 }

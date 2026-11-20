@@ -15,7 +15,8 @@ import { challenge, pay, stamp } from "../src/fetch.ts"
 import { Charge, Payment } from "../src/http-api.ts"
 import { Monetization, Paid, type Price } from "../src/index.ts"
 import { paywall } from "../src/mcp.ts"
-import { Mpp, MppOpenApi } from "../src/mpp.ts"
+import { MppOpenApi } from "../src/mpp-openapi.ts"
+import { Mpp } from "../src/mpp.ts"
 import { X402 } from "../src/x402.ts"
 
 /** Paid on both rails; any address works on a testnet. */

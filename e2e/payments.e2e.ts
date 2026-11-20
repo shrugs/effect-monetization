@@ -15,7 +15,7 @@ import type { PaymentPayload } from "@x402/core/types"
 import { toClientEvmSigner } from "@x402/evm"
 import { ExactEvmScheme } from "@x402/evm/exact/client"
 import { Schema } from "effect"
-import { Challenge, Credential, Receipt } from "mppx"
+import { Challenge, Credential, Mcp, Receipt } from "mppx"
 import { Mppx, tempo } from "mppx/client"
 import { createPublicClient, erc20Abi, formatUnits, type Hex, http, isHex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
@@ -24,12 +24,13 @@ import { Actions } from "viem/tempo"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { serve } from "../examples/server.ts"
+import { X402 } from "../src/x402.ts"
 
 const BASE = "http://localhost"
 
 const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
-/** Four x402 payments of $0.001. */
 
+/** Four x402 payments of $0.001. */
 const NEEDED = 4_000n
 
 const key = process.env.X402_PAYER_KEY
@@ -100,8 +101,8 @@ const RpcMessage = Schema.Struct({
       structuredContent: Schema.optionalKey(Schema.Struct({ rail: Schema.String, payment: Schema.String })),
       _meta: Schema.optionalKey(
         Schema.Struct({
-          "org.paymentauth/receipt": Schema.optionalKey(Schema.Struct({ reference: Schema.String })),
-          "x402/payment-response": Schema.optionalKey(Schema.Struct({ transaction: Schema.String }))
+          [Mcp.receiptMetaKey]: Schema.optionalKey(Schema.Struct({ reference: Schema.String })),
+          [X402.RESPONSE_META]: Schema.optionalKey(Schema.Struct({ transaction: Schema.String }))
         })
       )
     })
@@ -117,8 +118,8 @@ const RpcMessage = Schema.Struct({
 
 /** The credential a tool call carries in its `_meta`. */
 interface CallMeta {
-  readonly "org.paymentauth/credential"?: Credential.Credential
-  readonly "x402/payment"?: PaymentPayload
+  readonly [Mcp.credentialMetaKey]?: Credential.Credential
+  readonly [X402.PAYMENT_META]?: PaymentPayload
 }
 
 const callTool = async (id: string | undefined, meta: CallMeta = {}) => {
@@ -265,8 +266,8 @@ describe("MCP tool", () => {
     const { challenges } = await mcpChallenge("mcp-mpp")
     const challenge = Challenge.from(Challenge.Schema.parse(challenges[0]), { methods: [mppCharge] })
     const credential = Credential.deserialize(await mppCharge.createCredential({ challenge, context: {} }))
-    const { raw, message } = await callTool("mcp-mpp", { "org.paymentauth/credential": credential })
-    const reference = message.result?._meta?.["org.paymentauth/receipt"]?.reference ?? ""
+    const { raw, message } = await callTool("mcp-mpp", { [Mcp.credentialMetaKey]: credential })
+    const reference = message.result?._meta?.[Mcp.receiptMetaKey]?.reference ?? ""
 
     expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
     expect(message.result?.structuredContent).toEqual({ rail: "mpp", payment: reference })
@@ -275,8 +276,9 @@ describe("MCP tool", () => {
 
   it("is paid over x402", async () => {
     const { required } = await mcpChallenge("mcp-x402")
-    const { raw, message } = await callTool("mcp-x402", { "x402/payment": await x402.createPaymentPayload(required) })
-    const transaction = message.result?._meta?.["x402/payment-response"]?.transaction ?? ""
+    const payload = await x402.createPaymentPayload(required)
+    const { raw, message } = await callTool("mcp-x402", { [X402.PAYMENT_META]: payload })
+    const transaction = message.result?._meta?.[X402.RESPONSE_META]?.transaction ?? ""
 
     expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
     expect(message.result?.structuredContent).toEqual({ rail: "x402", payment: transaction })
@@ -286,7 +288,7 @@ describe("MCP tool", () => {
   it("refuses a payment from an unfunded wallet with the reason and a fresh challenge", async () => {
     const { required } = await mcpChallenge("mcp-broke")
     const broke = x402From(privateKeyToAccount(generatePrivateKey()))
-    const { message } = await callTool("mcp-broke", { "x402/payment": await broke.createPaymentPayload(required) })
+    const { message } = await callTool("mcp-broke", { [X402.PAYMENT_META]: await broke.createPaymentPayload(required) })
 
     expect(message.error?.code).toBe(402)
     expect(message.error?.message).toMatch(/^x402: /)

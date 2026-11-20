@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from "effect"
 import { McpSchema, McpServer } from "effect/ai"
 
-import { Carrier, Monetization, Paid, plain, type Price } from "../Monetization.ts"
+import { Carrier, Monetization, Paid, type Price } from "../Monetization.ts"
 
 /**
  * JSON-RPC error 402, which both protocols' MCP transports answer an unpaid call with. Its data merges every open
@@ -33,8 +33,11 @@ export const paywall = (price: (call: McpServer.MiddlewareOptions) => Effect.Eff
 
           if (Option.isNone(asked)) return yield* effect
 
-          const meta = yield* plain(call.requestContext.requestMetadata ?? {})
-          const carrier = Carrier.Mcp({ tool: call.target, meta, host: call.headers.host ?? "localhost" })
+          const carrier = Carrier.Mcp({
+            tool: call.target,
+            meta: call.requestContext.requestMetadata ?? {},
+            host: call.headers.host ?? "localhost"
+          })
 
           const receipt = yield* Effect.mapError(monetization.pay(asked.value, carrier), (error) =>
             McpPaymentRequired.make({ code: 402, message: error.message, data: error.data })

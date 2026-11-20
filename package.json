@@ -29,6 +29,10 @@
       "types": "./dist/mpp.d.mts",
       "default": "./dist/mpp.mjs"
     },
+    "./mpp-openapi": {
+      "types": "./dist/mpp-openapi.d.mts",
+      "default": "./dist/mpp-openapi.mjs"
+    },
     "./x402": {
       "types": "./dist/x402.d.mts",
       "default": "./dist/x402.mjs"
@@ -54,7 +58,7 @@
   ],
   "scripts": {
     "prepare": "effect-tsgo patch --typescript --oxlint",
-    "build": "tsdown src/index.ts src/mpp.ts src/x402.ts src/http-api.ts src/mcp.ts src/fetch.ts --format esm --dts --unbundle",
+    "build": "tsdown src/index.ts src/mpp.ts src/mpp-openapi.ts src/x402.ts src/http-api.ts src/mcp.ts src/fetch.ts --format esm --dts --unbundle",
     "check": "bun fmt --check && bun run lint",
     "lint": "bun --bun oxlint",
     "format": "bun fmt",
