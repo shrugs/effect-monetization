@@ -1,0 +1,302 @@
+// Pays the example app (examples/server.ts) for real, on testnets: every adapter (HttpApi, a hand-routed Request,
+// an MCP tool) over each rail (MPP on Tempo's testnet, x402 with USDC on Base Sepolia), and
+// checks each payment's transaction on its chain. Run: `bun run e2e`.
+//
+// MPP is paid by a fresh account funded from Tempo's faucet. x402 is paid by the wallet whose key is in 1Password
+// (`X402_PAYER_KEY`, .env.e2e); it needs Base Sepolia USDC (https://faucet.circle.com) and pays itself, so its
+// balance lasts.
+//
+// Artifacts in .e2e/: summary.md (each payment's transaction) and results.json (vitest's report).
+import { mkdir, writeFile } from "node:fs/promises"
+
+import { x402Client } from "@x402/core/client"
+import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePaymentSignatureHeader } from "@x402/core/http"
+import type { PaymentPayload } from "@x402/core/types"
+import { toClientEvmSigner } from "@x402/evm"
+import { ExactEvmScheme } from "@x402/evm/exact/client"
+import { Schema } from "effect"
+import { Challenge, Credential, Receipt } from "mppx"
+import { Mppx, tempo } from "mppx/client"
+import { createPublicClient, erc20Abi, formatUnits, type Hex, http, isHex } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
+import { baseSepolia, tempoModerato } from "viem/chains"
+import { Actions } from "viem/tempo"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+
+import { serve } from "../examples/server.ts"
+
+const BASE = "http://localhost"
+
+const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+/** Four x402 payments of $0.001. */
+
+const NEEDED = 4_000n
+
+const key = process.env.X402_PAYER_KEY
+
+if (key === undefined || !isHex(key)) {
+  throw new Error("X402_PAYER_KEY isn't set: run `bun run e2e`, which reads it from 1Password")
+}
+
+const x402Payer = privateKeyToAccount(key)
+
+const mppPayer = privateKeyToAccount(generatePrivateKey())
+
+const { handler, dispose } = serve(x402Payer.address)
+
+/** The app, called as `fetch` would call it. */
+const app = (input: string | URL | Request, init?: RequestInit) => handler(new Request(input, init))
+
+const base = createPublicClient({ chain: baseSepolia, transport: http() })
+
+const tempoChain = createPublicClient({ chain: tempoModerato, transport: http() })
+
+/** What summary.md lists: each payment's transaction. */
+const payments: Array<string> = []
+
+// ── payers ────────────────────────────────────────────────────────────────────
+
+const mpp = Mppx.create({
+  methods: [tempo({ account: mppPayer })],
+  polyfill: false,
+  fetch: Object.assign(app, { preconnect: fetch.preconnect })
+})
+
+const mppCharge = tempo.charge({ account: mppPayer })
+
+const x402From = (account: ReturnType<typeof privateKeyToAccount>) =>
+  x402Client.fromConfig({
+    schemes: [{ network: "eip155:84532", client: new ExactEvmScheme(toClientEvmSigner(account)) }]
+  })
+
+const x402 = x402From(x402Payer)
+
+/** The transaction an MPP receipt names, once it has succeeded on Tempo. */
+const onTempo = async (route: string, reference: string) => {
+  expect(isHex(reference), `receipt reference ${reference}`).toBe(true)
+  // SAFETY: checked above to be hex; a receipt's reference is the payment's transaction hash.
+  const mined = await tempoChain.waitForTransactionReceipt({ hash: reference as Hex })
+
+  expect(mined.status).toBe("success")
+  payments.push(`${route}, MPP: ${reference} (Tempo testnet, block ${mined.blockNumber})`)
+}
+
+/** The transaction an x402 receipt names, once it has succeeded on Base Sepolia. */
+const onBase = async (route: string, transaction: string) => {
+  expect(isHex(transaction), `x402 transaction ${transaction}`).toBe(true)
+  // SAFETY: checked above to be hex; x402's settle response names the payment's transaction hash.
+  const mined = await base.waitForTransactionReceipt({ hash: transaction as Hex })
+
+  expect(mined.status).toBe("success")
+  payments.push(`${route}, x402: https://sepolia.basescan.org/tx/${transaction} (block ${mined.blockNumber})`)
+}
+
+// ── MCP ───────────────────────────────────────────────────────────────────────
+
+const RpcMessage = Schema.Struct({
+  result: Schema.optionalKey(
+    Schema.Struct({
+      isError: Schema.optionalKey(Schema.Boolean),
+      structuredContent: Schema.optionalKey(Schema.Struct({ rail: Schema.String, payment: Schema.String })),
+      _meta: Schema.optionalKey(
+        Schema.Struct({
+          "org.paymentauth/receipt": Schema.optionalKey(Schema.Struct({ reference: Schema.String })),
+          "x402/payment-response": Schema.optionalKey(Schema.Struct({ transaction: Schema.String }))
+        })
+      )
+    })
+  ),
+  error: Schema.optionalKey(
+    Schema.Struct({
+      code: Schema.Number,
+      message: Schema.String,
+      data: Schema.Struct({ accepts: Schema.Array(Schema.Unknown), challenges: Schema.Array(Schema.Unknown) })
+    })
+  )
+})
+
+/** The credential a tool call carries in its `_meta`. */
+interface CallMeta {
+  readonly "org.paymentauth/credential"?: Credential.Credential
+  readonly "x402/payment"?: PaymentPayload
+}
+
+const callTool = async (id: string | undefined, meta: CallMeta = {}) => {
+  const response = await app(`${BASE}/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "tools/call",
+      "mcp-name": "order"
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "order",
+        arguments: { id },
+        _meta: {
+          ...meta,
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/clientInfo": { name: "e2e", version: "0" }
+        }
+      }
+    })
+  })
+
+  const raw: unknown = await response.json()
+
+  return { raw, message: Schema.decodeUnknownSync(RpcMessage)(raw) }
+}
+
+/** The 402 an unpaid `order` call fails with: its x402 half parsed, its MPP challenges as sent. */
+const mcpChallenge = async (id: string) => {
+  const { raw, message } = await callTool(id)
+
+  expect(message.error?.code).toBe(402)
+  const { error } = Schema.decodeUnknownSync(Schema.Struct({ error: Schema.Struct({ data: Schema.Json }) }))(raw)
+  // x402's own parser for a PaymentRequired, which reads it as the PAYMENT-REQUIRED header carries it: base64 JSON.
+  const required = decodePaymentRequiredHeader(Buffer.from(JSON.stringify(error.data)).toString("base64"))
+
+  return { message: message.error?.message ?? "", required, challenges: message.error?.data.challenges ?? [] }
+}
+
+// ── the run ───────────────────────────────────────────────────────────────────
+
+beforeAll(async () => {
+  await mkdir(".e2e", { recursive: true })
+  await Actions.faucet.fundSync(tempoChain, { account: mppPayer })
+})
+
+afterAll(async () => {
+  await dispose()
+
+  await writeFile(
+    ".e2e/summary.md",
+    [
+      `# effect-monetization e2e, ${new Date().toISOString()}`,
+      "",
+      `x402 payer ${x402Payer.address} (Base Sepolia); MPP payer ${mppPayer.address} (Tempo testnet).`,
+      "",
+      ...payments.map((line) => `- ${line}`),
+      ""
+    ].join("\n")
+  )
+})
+
+describe("the example app", () => {
+  it("has an x402 payer holding Base Sepolia USDC", async () => {
+    const balance = await base.readContract({
+      address: USDC,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [x402Payer.address]
+    })
+
+    expect(
+      balance,
+      `${x402Payer.address} holds ${formatUnits(balance, 6)} USDC: fund it at https://faucet.circle.com`
+    ).toBeGreaterThanOrEqual(NEEDED)
+  })
+
+  it("serves an unpriced endpoint for free", async () => {
+    const response = await app(`${BASE}/health`)
+
+    expect(response.status).toBe(200)
+  })
+
+  it("answers an unpaid request 402 with both rails' challenges", async () => {
+    const response = await app(`${BASE}/fortune`)
+
+    expect(response.status).toBe(402)
+    const challenge = Challenge.fromResponseList(response)[0]
+    const offer = decodePaymentRequiredHeader(response.headers.get("payment-required") ?? "").accepts[0]
+
+    expect(challenge).toMatchObject({ method: "tempo", intent: "charge" })
+    expect(offer).toMatchObject({ network: "eip155:84532", amount: "1000", payTo: x402Payer.address })
+  })
+})
+
+describe.each([
+  { route: "HttpApi endpoint", path: "/fortune", method: "GET" },
+  { route: "HttpApi endpoint that reads its payment", path: "/oracle", method: "POST" },
+  { route: "hand-routed Request", path: `/orders/e2e-${Date.now()}`, method: "POST" }
+])("$route", ({ route, path, method }) => {
+  const url = `${BASE}${path}`
+
+  it("is paid over MPP", async () => {
+    const response = await mpp.fetch(url, { method })
+
+    expect(response.status, await response.clone().text()).toBe(200)
+    await onTempo(route, Receipt.fromResponse(response).reference)
+  })
+
+  it("is paid over x402", async () => {
+    const unpaid = await app(url, { method })
+
+    expect(unpaid.status).toBe(402)
+    const required = decodePaymentRequiredHeader(unpaid.headers.get("payment-required") ?? "")
+    const payload = await x402.createPaymentPayload(required)
+    const response = await app(url, { method, headers: { "payment-signature": encodePaymentSignatureHeader(payload) } })
+
+    expect(response.status, await response.clone().text()).toBe(200)
+    const settled = decodePaymentResponseHeader(response.headers.get("payment-response") ?? "")
+
+    expect(settled.success).toBe(true)
+    await onBase(route, settled.transaction)
+  })
+})
+
+describe("MCP tool", () => {
+  const route = "MCP tool"
+
+  it("fails an unpaid call with JSON-RPC 402 offering both rails", async () => {
+    const { required, challenges } = await mcpChallenge("mcp-unpaid")
+
+    expect(required.accepts[0]).toMatchObject({ network: "eip155:84532", amount: "1000" })
+    expect(challenges.length).toBeGreaterThan(0)
+  })
+
+  it("is paid over MPP", async () => {
+    const { challenges } = await mcpChallenge("mcp-mpp")
+    const challenge = Challenge.from(Challenge.Schema.parse(challenges[0]), { methods: [mppCharge] })
+    const credential = Credential.deserialize(await mppCharge.createCredential({ challenge, context: {} }))
+    const { raw, message } = await callTool("mcp-mpp", { "org.paymentauth/credential": credential })
+    const reference = message.result?._meta?.["org.paymentauth/receipt"]?.reference ?? ""
+
+    expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
+    expect(message.result?.structuredContent).toEqual({ rail: "mpp", payment: reference })
+    await onTempo(route, reference)
+  })
+
+  it("is paid over x402", async () => {
+    const { required } = await mcpChallenge("mcp-x402")
+    const { raw, message } = await callTool("mcp-x402", { "x402/payment": await x402.createPaymentPayload(required) })
+    const transaction = message.result?._meta?.["x402/payment-response"]?.transaction ?? ""
+
+    expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
+    expect(message.result?.structuredContent).toEqual({ rail: "x402", payment: transaction })
+    await onBase(route, transaction)
+  })
+
+  it("refuses a payment from an unfunded wallet with the reason and a fresh challenge", async () => {
+    const { required } = await mcpChallenge("mcp-broke")
+    const broke = x402From(privateKeyToAccount(generatePrivateKey()))
+    const { message } = await callTool("mcp-broke", { "x402/payment": await broke.createPaymentPayload(required) })
+
+    expect(message.error?.code).toBe(402)
+    expect(message.error?.message).toMatch(/^x402: /)
+    expect(message.error?.data.accepts.length).toBeGreaterThan(0)
+    expect(message.error?.data.challenges.length).toBeGreaterThan(0)
+  })
+
+  it("doesn't charge a call its price function doesn't price", async () => {
+    const { message } = await callTool(undefined)
+
+    expect(message.result?.isError).toBe(true)
+  })
+})

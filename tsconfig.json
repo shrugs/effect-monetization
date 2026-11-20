@@ -7,7 +7,7 @@
     "moduleResolution": "bundler",
     "moduleDetection": "force",
     "noEmit": true,
-    "types": [],
+    "types": ["bun"],
 
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
@@ -26,5 +26,5 @@
       }
     ]
   },
-  "include": ["src", "test", "examples"]
+  "include": ["src", "test", "examples", "e2e"]
 }

@@ -63,6 +63,12 @@ export default defineConfig({
       }
     },
     {
+      files: ["e2e/**", "vitest.e2e.config.ts"],
+      // Not an Effect program: the e2e drives the payment SDKs' promise-based clients (mppx, x402, viem) against the
+      // example app, so the Effect rules are off; the rest still apply.
+      rules: Object.fromEntries(effectTsgoRules.map((rule) => [rule, "off"]))
+    },
+    {
       files: ["test/**"],
       rules: {
         // Tests drive the server through its web `fetch` handler (Request in, Promise<Response> out) and implement

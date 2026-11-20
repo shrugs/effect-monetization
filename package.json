@@ -1,20 +1,22 @@
 {
-  "name": "effect-mppx",
+  "name": "effect-monetization",
   "version": "0.2.0",
-  "description": "Effect HttpApi integration for MPP (Machine Payments Protocol), built on mppx",
+  "description": "Charge for Effect HttpApi endpoints, MCP tools and plain Requests over MPP and x402",
   "license": "MIT",
   "author": "Matt Condon (shrugs)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shrugs/effect-mppx.git"
+    "url": "git+https://github.com/shrugs/effect-monetization.git"
   },
   "keywords": [
     "effect",
     "mpp",
     "mppx",
+    "x402",
     "payments",
     "http-402",
-    "httpapi"
+    "httpapi",
+    "mcp"
   ],
   "type": "module",
   "sideEffects": false,
@@ -22,6 +24,26 @@
     ".": {
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
+    },
+    "./mpp": {
+      "types": "./dist/mpp.d.mts",
+      "default": "./dist/mpp.mjs"
+    },
+    "./x402": {
+      "types": "./dist/x402.d.mts",
+      "default": "./dist/x402.mjs"
+    },
+    "./http-api": {
+      "types": "./dist/http-api.d.mts",
+      "default": "./dist/http-api.mjs"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.mts",
+      "default": "./dist/mcp.mjs"
+    },
+    "./fetch": {
+      "types": "./dist/fetch.d.mts",
+      "default": "./dist/fetch.mjs"
     },
     "./package.json": "./package.json"
   },
@@ -32,14 +54,17 @@
   ],
   "scripts": {
     "prepare": "effect-tsgo patch --typescript --oxlint",
-    "build": "tsdown src/index.ts --format esm --dts --unbundle",
+    "build": "tsdown src/index.ts src/mpp.ts src/x402.ts src/http-api.ts src/mcp.ts src/fetch.ts --format esm --dts --unbundle",
     "check": "bun fmt --check && bun run lint",
     "lint": "bun --bun oxlint",
     "format": "bun fmt",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "op run --env-file=.env.e2e -- vitest run --config vitest.e2e.config.ts"
   },
   "peerDependencies": {
+    "@x402/core": "^2.29.0",
+    "@x402/evm": "^2.29.0",
     "effect": "^4.0.0",
     "mppx": "^0.21.1"
   },
@@ -47,6 +72,9 @@
     "@effect/tsgo": "0.73.2",
     "@effect/vitest": "4.1.5",
     "@oxlint/plugins": "1.94.0",
+    "@types/bun": "^1.4.5",
+    "@x402/core": "2.29.0",
+    "@x402/evm": "2.29.0",
     "effect": "4.1.5",
     "mppx": "0.21.1",
     "oxlint": "1.94.0",
@@ -55,5 +83,16 @@
     "typescript": "^7.0.2",
     "viem": "^2.58.2",
     "vitest": "^5.1.1"
+  },
+  "peerDependenciesMeta": {
+    "@x402/core": {
+      "optional": true
+    },
+    "@x402/evm": {
+      "optional": true
+    },
+    "mppx": {
+      "optional": true
+    }
   }
 }

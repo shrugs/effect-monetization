@@ -3,3 +3,5 @@ dist/
 .DS_Store
 .env
 .env.*
+.e2e/
+!.env.e2e

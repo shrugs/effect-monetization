@@ -3,8 +3,8 @@ import { HttpApi, type HttpApiGroup, OpenApi } from "effect/http-api"
 import { generate, type ServiceInfo } from "mppx/discovery"
 import { Mppx } from "mppx/server"
 
-import { chargeHandler, chargeRequest } from "./internal.ts"
-import { Charge } from "./Mpp.ts"
+import { Charge } from "../adapters/HttpApi.ts"
+import { chargeHandler, chargeRequest } from "../internal.ts"
 
 type Operation = { "x-payment-info"?: unknown; responses?: OpenApi.OpenAPISpecResponses }
 
