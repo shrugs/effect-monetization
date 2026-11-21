@@ -98,7 +98,8 @@ const RpcMessage = Schema.Struct({
   result: Schema.optionalKey(
     Schema.Struct({
       isError: Schema.optionalKey(Schema.Boolean),
-      structuredContent: Schema.optionalKey(Schema.Struct({ rail: Schema.String, payment: Schema.String })),
+      structuredContent: Schema.optionalKey(Schema.Unknown),
+      content: Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })),
       _meta: Schema.optionalKey(
         Schema.Struct({
           [Mcp.receiptMetaKey]: Schema.optionalKey(Schema.Struct({ reference: Schema.String })),
@@ -111,7 +112,11 @@ const RpcMessage = Schema.Struct({
     Schema.Struct({
       code: Schema.Number,
       message: Schema.String,
-      data: Schema.Struct({ accepts: Schema.Array(Schema.Unknown), challenges: Schema.Array(Schema.Unknown) })
+      data: Schema.Struct({
+        httpStatus: Schema.Literal(402),
+        challenges: Schema.Array(Schema.Unknown),
+        x402: Schema.Struct({ accepts: Schema.Array(Schema.Unknown) })
+      })
     })
   )
 })
@@ -154,14 +159,18 @@ const callTool = async (id: string | undefined, meta: CallMeta = {}) => {
   return { raw, message: Schema.decodeUnknownSync(RpcMessage)(raw) }
 }
 
-/** The 402 an unpaid `order` call fails with: its x402 half parsed, its MPP challenges as sent. */
+/** The -32042 an unpaid `order` call fails with: its x402 half parsed, its MPP challenges as sent. */
 const mcpChallenge = async (id: string) => {
   const { raw, message } = await callTool(id)
 
-  expect(message.error?.code).toBe(402)
-  const { error } = Schema.decodeUnknownSync(Schema.Struct({ error: Schema.Struct({ data: Schema.Json }) }))(raw)
+  expect(message.error?.code).toBe(-32042)
+
+  const { error } = Schema.decodeUnknownSync(
+    Schema.Struct({ error: Schema.Struct({ data: Schema.Struct({ x402: Schema.Json }) }) })
+  )(raw)
+
   // x402's own parser for a PaymentRequired, which reads it as the PAYMENT-REQUIRED header carries it: base64 JSON.
-  const required = decodePaymentRequiredHeader(Buffer.from(JSON.stringify(error.data)).toString("base64"))
+  const required = decodePaymentRequiredHeader(Buffer.from(JSON.stringify(error.data.x402)).toString("base64"))
 
   return { message: message.error?.message ?? "", required, challenges: message.error?.data.challenges ?? [] }
 }
@@ -255,7 +264,7 @@ describe.each([
 describe("MCP tool", () => {
   const route = "MCP tool"
 
-  it("fails an unpaid call with JSON-RPC 402 offering both rails", async () => {
+  it("fails an unpaid call with JSON-RPC -32042 offering both rails", async () => {
     const { required, challenges } = await mcpChallenge("mcp-unpaid")
 
     expect(required.accepts[0]).toMatchObject({ network: "eip155:84532", amount: "1000" })
@@ -270,7 +279,7 @@ describe("MCP tool", () => {
     const reference = message.result?._meta?.[Mcp.receiptMetaKey]?.reference ?? ""
 
     expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
-    expect(message.result?.structuredContent).toEqual({ rail: "mpp", payment: reference })
+    expect(message.result?.structuredContent).toMatchObject({ rail: "mpp", payment: reference })
     await onTempo(route, reference)
   })
 
@@ -281,19 +290,28 @@ describe("MCP tool", () => {
     const transaction = message.result?._meta?.[X402.RESPONSE_META]?.transaction ?? ""
 
     expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
-    expect(message.result?.structuredContent).toEqual({ rail: "x402", payment: transaction })
+    expect(message.result?.structuredContent).toMatchObject({ rail: "x402", payment: transaction })
     await onBase(route, transaction)
   })
 
-  it("refuses a payment from an unfunded wallet with the reason and a fresh challenge", async () => {
+  it("refuses a payment from an unfunded wallet as x402's isError result, with the reason and a fresh challenge", async () => {
     const { required } = await mcpChallenge("mcp-broke")
     const broke = x402From(privateKeyToAccount(generatePrivateKey()))
-    const { message } = await callTool("mcp-broke", { [X402.PAYMENT_META]: await broke.createPaymentPayload(required) })
 
-    expect(message.error?.code).toBe(402)
-    expect(message.error?.message).toMatch(/^x402: /)
-    expect(message.error?.data.accepts.length).toBeGreaterThan(0)
-    expect(message.error?.data.challenges.length).toBeGreaterThan(0)
+    const { raw, message } = await callTool("mcp-broke", {
+      [X402.PAYMENT_META]: await broke.createPaymentPayload(required)
+    })
+
+    expect(message.result?.isError, JSON.stringify(raw)).toBe(true)
+
+    // x402's own parser for a PaymentRequired, which reads it as the PAYMENT-REQUIRED header carries it: base64 JSON.
+    const refusal = decodePaymentRequiredHeader(
+      Buffer.from(JSON.stringify(message.result?.structuredContent)).toString("base64")
+    )
+
+    expect(refusal.error).toMatch(/^x402: /)
+    expect(refusal.accepts.length).toBeGreaterThan(0)
+    expect(JSON.parse(message.result?.content[0]?.text ?? "null")).toEqual(message.result?.structuredContent)
   })
 
   it("doesn't charge a call its price function doesn't price", async () => {

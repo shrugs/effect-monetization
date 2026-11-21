@@ -70,11 +70,15 @@ export interface Rail {
   readonly settle: (price: Price, carrier: Carrier) => Effect.Effect<Option.Option<Settlement>, Refused>
 }
 
-/** Pay with one of the offers and retry. `headers` and `data` merge every open rail's challenge. */
+/**
+ * Pay with one of the offers and retry. `headers` and `data` merge every open rail's challenge; `refusedBy` names
+ * the rail that turned a carried credential down, for the reason in `message`, and is `null` when none was carried.
+ */
 export class PaymentRequired extends Schema.TaggedError<PaymentRequired, { readonly brand: unique symbol }>()(
   "PaymentRequired",
   {
     message: Schema.String,
+    refusedBy: Schema.NullOr(Schema.String),
     headers: Schema.Record(Schema.String, Schema.String),
     data: Schema.Record(Schema.String, Schema.Json)
   },
@@ -107,8 +111,14 @@ const make = Effect.sync(() => {
   // Kept by name, so which rail goes first doesn't depend on the order their layers were built in.
   let rails = Array.empty<Rail>()
 
-  /** Fails with every rail's challenge; `message` says why a credential was just refused. */
-  const required = Effect.fnUntraced(function* (price: Price, carrier: Carrier, message = "Payment required") {
+  /** Fails with every rail's challenge; `refusal` says which rail just refused a credential, and why. */
+  const required = Effect.fnUntraced(function* (
+    price: Price,
+    carrier: Carrier,
+    refusal?: { readonly rail: string; readonly reason: string }
+  ) {
+    const message = refusal?.reason ?? "Payment required"
+
     const offers = yield* Effect.forEach(rails, (rail) => rail.offer(price, carrier, message), {
       concurrency: "unbounded"
     })
@@ -123,14 +133,14 @@ const make = Effect.sync(() => {
       Array.map(offers, (offer) => offer.data)
     )
 
-    return yield* PaymentRequired.make({ message, headers, data: yield* plain(data) })
+    return yield* PaymentRequired.make({ message, refusedBy: refusal?.rail ?? null, headers, data: yield* plain(data) })
   })
 
   const pay = Effect.fn("Monetization.pay")(function* (price: Price, carrier: Carrier) {
     for (const rail of rails) {
       // Uninterruptible: once started, the payment may land, so a client disconnect must not abandon it.
       const settled = yield* rail.settle(price, carrier).pipe(
-        Effect.catch((refused) => required(price, carrier, refused.reason)),
+        Effect.catch((refused) => required(price, carrier, { rail: rail.name, reason: refused.reason })),
         Effect.uninterruptible
       )
 

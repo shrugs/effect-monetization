@@ -18,6 +18,7 @@ export const PaymentRequiredResponse = PaymentRequired.pipe(
     {
       body: Schema.Struct({
         message: Schema.String,
+        refusedBy: Schema.NullOr(Schema.String),
         data: Schema.Record(Schema.String, Schema.Json)
       }).annotate({ httpApiStatus: 402 }),
       headers: {

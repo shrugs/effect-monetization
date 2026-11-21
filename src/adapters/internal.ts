@@ -9,6 +9,6 @@ export const privateCacheControl = (cacheControl: string | null | undefined): st
 
 /** The 402 that answers `error` over HTTP: its JSON body, and every rail's challenge header. Never cached. */
 export const challengeOf = (error: PaymentRequired) => ({
-  body: { message: error.message, data: error.data },
+  body: { message: error.message, refusedBy: error.refusedBy, data: error.data },
   headers: { ...error.headers, "cache-control": "no-store" }
 })

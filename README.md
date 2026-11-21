@@ -90,7 +90,7 @@ const paid = yield* Effect.serviceOption(Paid) // None when the call wasn't pric
 return McpSchema.CallToolResult.make({ content, _meta: paid.value.meta })
 ```
 
-An unpaid call fails with JSON-RPC error 402, whose data holds x402's `PaymentRequired` (`accepts`) and MPP's `challenges`. Credentials come in `_meta["x402/payment"]` or `_meta["org.paymentauth/credential"]`; `receipt.meta` holds the matching receipt key for the result's `_meta`.
+An unpaid call fails with JSON-RPC error `-32042` (`-32043` when its MPP credential was refused), as MPP's MCP transport has it, with data `{ httpStatus: 402, challenges, x402 }`: MPP's challenges and x402's `PaymentRequired`. A refused x402 payment is answered as x402's MCP transport has it: a tool result with `isError`, its `PaymentRequired` (the reason in `error`) as `structuredContent` and as JSON text. Both are what mppx's own MPP-and-x402 server sends, and both mppx's and x402's MCP clients pay them. Credentials come in `_meta["x402/payment"]` or `_meta["org.paymentauth/credential"]`; `receipt.meta` holds the matching receipt key for the result's `_meta`.
 
 Returning `None` from the price function charges nothing and runs the handler, so a call that shouldn't be paid for (bad arguments, something already bought) gets the handler's own answer.
 

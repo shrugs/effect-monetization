@@ -59,7 +59,7 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
           // Several challenges share one header, comma-separated (RFC 9110 §11.6.1), as mppx merges them.
           return { headers: { "www-authenticate": Array.join(serialized, ", ") }, data: { challenges: serialized } }
         },
-        Mcp: () => ({ headers: {}, data: { httpStatus: 402, challenges: offered } })
+        Mcp: () => ({ headers: {}, data: { challenges: offered } })
       })
     )
 

@@ -112,7 +112,7 @@ const OrderTool = Layer.effectDiscard(
     yield* server.addTool({
       tool: McpSchema.Tool.make({
         name: "order",
-        description: "Places an order, paid over MPP or x402. Unpaid, it fails with JSON-RPC error 402.",
+        description: "Places an order, paid over MPP or x402. Unpaid, it fails with JSON-RPC error -32042.",
         inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }
       }),
       annotations: Context.empty(),
