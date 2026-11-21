@@ -2,7 +2,7 @@ import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymen
 import { type FacilitatorConfig, HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server"
 import type { Network, PaymentPayload } from "@x402/core/types"
 import { ExactEvmScheme } from "@x402/evm/exact/server"
-import { Cause, Effect, type Layer, Option, Schema, String as Str } from "effect"
+import { Cause, Clock, Duration, Effect, type Layer, Option, Ref, Schema, String as Str } from "effect"
 
 import { Carrier, Monetization, type Offer, type Price, type Rail, Refused } from "../Monetization.ts"
 
@@ -80,12 +80,22 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
     )
   })
 
-  const [server, invalidate] = yield* Effect.cachedInvalidateWithTTL(start, "1 day")
-  const started = Effect.onError(server, () => invalidate)
+  const cache = yield* Ref.make(Option.none<{ readonly server: x402ResourceServer; readonly until: number }>())
 
-  // Started with the layer, so the first call doesn't wait for it, but in the background, so a facilitator outage
-  // fails payments and not the whole app; a failed start is tried again by the next call.
-  yield* Effect.forkScoped(Effect.ignoreCause(started))
+  // Started by the call that needs it, in its own request: on workerd a fetch only resolves for the request that made
+  // it, so a start begun with the layer, or in another request, can leave this one waiting forever. Only a finished
+  // start is shared, for a day; until one finishes, each call starts its own, and a failed start isn't kept.
+  const started = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const cached = yield* Ref.get(cache)
+
+    if (Option.isSome(cached) && cached.value.until > now) return cached.value.server
+    const server = yield* start
+
+    yield* Ref.set(cache, Option.some({ server, until: now + Duration.toMillis(Duration.days(1)) }))
+
+    return server
+  })
 
   const requirements = (server: x402ResourceServer, price: Price) =>
     call(() =>
@@ -112,13 +122,11 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
       )
     )
 
-    return {
-      headers: Carrier.$match(carrier, {
-        Http: () => ({ "payment-required": encodePaymentRequiredHeader(required) }),
-        Mcp: () => ({})
-      }),
-      data: required
-    } satisfies Offer
+    // Over MCP it sits under `x402`, beside MPP's challenges, as x402's MCP client reads a -32042 error's data.
+    return Carrier.$match(carrier, {
+      Http: (): Offer => ({ headers: { "payment-required": encodePaymentRequiredHeader(required) }, data: required }),
+      Mcp: (): Offer => ({ headers: {}, data: { x402: required } })
+    })
   })
 
   /** The carrier's payment payload, or `None`. */
@@ -186,7 +194,7 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
 /**
  * Opens the x402 rail (https://x402.org): USDC on an EVM chain by the `exact` scheme, verified and settled by a
  * facilitator. Over HTTP the challenge is the `PAYMENT-REQUIRED` header (and the 402's body), the credential
- * `PAYMENT-SIGNATURE` and the receipt `PAYMENT-RESPONSE`; over MCP they are the 402's data, `_meta["x402/payment"]`
- * and `_meta["x402/payment-response"]`. A price's `externalId`, `expires` and `meta` aren't bound into the payment.
+ * `PAYMENT-SIGNATURE` and the receipt `PAYMENT-RESPONSE`; over MCP they are the payment error's `data.x402`,
+ * `_meta["x402/payment"]` and `_meta["x402/payment-response"]`. A price's `externalId`, `expires` and `meta` aren't bound into the payment.
  */
 export const layer = (options: X402Options): Layer.Layer<never, never, Monetization> => Monetization.rail(make(options))
