@@ -1,27 +1,47 @@
 /**
- * Failure modes this covers, on workerd (Cloudflare Workers), where a fetch only resolves for the request that made it:
- * - the x402 rail starts against its facilitator in the request that built the layer, and a later request that waits
- *   on that start hangs once the first has answered;
- * - a request waits on an x402 start still in flight in another request;
- * - a finished start isn't reused, so every call asks the facilitator again.
+ * Failure modes this covers, on workerd (Cloudflare Workers), where a fetch only resolves for the request that made it
+ * and Node's APIs are missing:
+ * - the x402 rail, or Effect's fetch `HttpClient` under it, doesn't load or run there;
+ * - an unpaid request waits on the facilitator, or on anything the request that built the layer began, instead of
+ *   being answered with x402's 402 at once;
+ * - a paying request's `/verify` and `/settle` hang or fail when the layer was built in an earlier request;
+ * - requests paying at the same time share a facilitator call, so one of them waits forever;
+ * - a paid response carries no `PAYMENT-RESPONSE` receipt, or one x402's clients can't read as base64 JSON.
  */
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Match, Order, Schema } from "effect"
 import { Miniflare } from "miniflare"
 import { build } from "rolldown"
 
-const SUPPORTED = { kinds: [{ x402Version: 2, scheme: "exact", network: "eip155:84532" }], extensions: [], signers: {} }
+const TRANSACTION = "0x8e61f19d451b99adbb05deaf8536c674e3a01da170b76fceadf10101c6a3ee75"
 
-/** The worker's outbound fetches. `/supported` answers like x402.org's facilitator, but slowly, so a start outlives the
- * request that began it. */
+const PAYER = "0xA91Cb5367DD45d8DE8957a3564E94f00C6C9c32B"
+
+/** How x402's HTTP headers carry a value: its JSON, base64-encoded. */
+const Header = Schema.StringFromBase64.pipe(Schema.decodeTo(Schema.fromJsonString(Schema.Unknown)))
+
+const Challenge = Schema.Struct({ accepts: Schema.NonEmptyArray(Schema.Json) })
+
+const Receipt = Schema.Struct({ success: Schema.Boolean, transaction: Schema.String, payer: Schema.String })
+
+/** The worker's outbound fetches: a facilitator that takes any payment, slowly, as a real one's round-trip is. */
 const makeFacilitator = () => {
   const facilitator = {
-    starts: 0,
+    calls: Arr.empty<string>(),
     fetch: (request: Request) => {
-      if (new URL(request.url).pathname !== "/supported") return Promise.resolve(new Response(null, { status: 404 }))
-      facilitator.starts++
+      const { pathname } = new URL(request.url)
 
-      return Effect.runPromise(Effect.as(Effect.sleep("500 millis"), Response.json(SUPPORTED)))
+      facilitator.calls.push(`${request.method} ${pathname}`)
+
+      const answer = Match.value(pathname).pipe(
+        Match.when("/verify", () => Response.json({ isValid: true, payer: PAYER })),
+        Match.when("/settle", () =>
+          Response.json({ success: true, transaction: TRANSACTION, network: "eip155:84532", payer: PAYER })
+        ),
+        Match.orElse(() => new Response(null, { status: 404 }))
+      )
+
+      return Effect.runPromise(Effect.as(Effect.sleep("200 millis"), answer))
     }
   }
 
@@ -42,7 +62,6 @@ const worker = (facilitator: ReturnType<typeof makeFacilitator>) =>
         modules: true,
         script: bundle.output[0].code,
         compatibilityDate: "2026-01-01",
-        compatibilityFlags: ["nodejs_compat"],
         bindings: { FACILITATOR: "http://facilitator.test" },
         outboundService: facilitator.fetch
       })
@@ -50,18 +69,37 @@ const worker = (facilitator: ReturnType<typeof makeFacilitator>) =>
     (mf) => Effect.promise(() => mf.dispose())
   )
 
-const unpaid = (mf: Miniflare) =>
-  Effect.promise(async () => {
-    const response = await mf.dispatchFetch("http://worker/pay")
+/** An unpaid request's answer: its status, and the first offer of its `PAYMENT-REQUIRED` challenge. */
+const unpaid = Effect.fnUntraced(function* (mf: Miniflare) {
+  const response = yield* Effect.promise(() => mf.dispatchFetch("http://worker/pay"))
+  const challenge = yield* Schema.decodeUnknownEffect(Header)(response.headers.get("payment-required"))
+  const { accepts } = yield* Schema.decodeUnknownEffect(Challenge)(challenge)
 
-    return { status: response.status, challenged: response.headers.get("payment-required") !== null }
+  return { status: response.status, offer: accepts[0] }
+})
+
+/** A request paying `offer`: its status, and its `PAYMENT-RESPONSE` receipt. The facilitator here takes any signature. */
+const paid = Effect.fnUntraced(function* (mf: Miniflare, offer: Schema.Json) {
+  const signature = yield* Schema.encodeEffect(Header)({
+    x402Version: 2,
+    accepted: offer,
+    payload: { signature: "0x" }
   })
 
-const challenged = { status: 402, challenged: true }
+  const response = yield* Effect.promise(() =>
+    mf.dispatchFetch("http://worker/pay", { headers: { "payment-signature": signature } })
+  )
+
+  const receipt = yield* Schema.decodeUnknownEffect(Header)(response.headers.get("payment-response"))
+
+  return { status: response.status, receipt: yield* Schema.decodeUnknownEffect(Receipt)(receipt) }
+})
+
+const settled = { status: 200, receipt: { success: true, transaction: TRANSACTION, payer: PAYER } }
 
 describe("workerd", () => {
   it.live(
-    "answers unpaid calls with x402's 402 in requests after the one that built the layer",
+    "challenges and takes x402 payments in requests after the one that built the layer",
     () =>
       Effect.gen(function* () {
         const facilitator = makeFacilitator()
@@ -71,15 +109,21 @@ describe("workerd", () => {
 
         assert.strictEqual(warm, "warm")
 
-        const together = yield* Effect.all([unpaid(mf), unpaid(mf)], { concurrency: 2 })
+        const { status, offer } = yield* unpaid(mf)
 
-        assert.deepStrictEqual(together, [challenged, challenged])
+        assert.strictEqual(status, 402)
+        assert.deepStrictEqual(facilitator.calls, [])
 
-        const starts = facilitator.starts
-        const later = yield* unpaid(mf)
+        const together = yield* Effect.all([paid(mf, offer), paid(mf, offer)], { concurrency: 2 })
 
-        assert.deepStrictEqual(later, challenged)
-        assert.strictEqual(facilitator.starts, starts)
+        assert.deepStrictEqual(together, [settled, settled])
+
+        assert.deepStrictEqual(Arr.sort(facilitator.calls, Order.String), [
+          "POST /settle",
+          "POST /settle",
+          "POST /verify",
+          "POST /verify"
+        ])
       }).pipe(Effect.scoped),
     60_000
   )

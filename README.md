@@ -6,8 +6,7 @@ Charge for [Effect](https://effect.website) `HttpApi` endpoints, MCP tools and p
 
 ```sh
 bun add effect-monetization effect
-bun add mppx viem              # for MPP
-bun add @x402/core @x402/evm   # for x402
+bun add mppx viem   # for MPP
 ```
 
 ## Rails
@@ -16,6 +15,7 @@ bun add @x402/core @x402/evm   # for x402
 
 ```ts
 import { Config, Layer } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { Monetization } from "effect-monetization"
 import { Mpp } from "effect-monetization/mpp"
 import { X402 } from "effect-monetization/x402"
@@ -23,12 +23,14 @@ import { tempo } from "mppx/server"
 
 const Payments = Layer.mergeAll(
   Mpp.layer({ methods: [tempo.charge({ recipient: "0x…" })], secretKey: Config.Redacted("MPP_SECRET_KEY") }),
-  X402.layer({ recipient: "0x…", network: "eip155:8453", facilitator: { url: "https://…" } })
+  X402.layer({ recipient: "0x…", network: "eip155:8453", facilitator: { url: "https://…" } }).pipe(
+    Layer.provide(FetchHttpClient.layer)
+  )
 ).pipe(Layer.provideMerge(Monetization.layer))
 ```
 
 - `Mpp.layer` takes the options of mppx's `Mppx.create`, except that `secretKey` is a `Redacted` or a `Config` of one.
-- `X402.layer` charges USDC by x402's `exact` scheme on an EVM chain. The facilitator verifies and settles; pass `createAuthHeaders` in `facilitator` for one that needs credentials (Coinbase CDP's, for Base mainnet).
+- `X402.layer` charges a network's dollar stablecoin (USDC on most) by x402's `exact` scheme on an EVM chain. It needs no x402 package: the facilitator verifies and settles, asked over Effect's `HttpClient`, so provide one (`FetchHttpClient.layer`). For a facilitator that needs credentials (Coinbase CDP's, for Base mainnet), `facilitator.headers` is an Effect of each call's headers: `(operation) => Effect.succeed({ authorization: "Bearer …" })`. `e2e/cdp.ts` is CDP's: its URL, and the JWT it wants signed for each call.
 
 A price is in US dollars, and each rail charges it in its own dollar stablecoin:
 
@@ -113,7 +115,7 @@ const response = yield* pay(price, request).pipe(
 
 - Runs on Workers, Bun and Node. mppx's server imports `node:util`, so Cloudflare Workers need the `nodejs_compat` flag.
 - `examples/server.ts` serves all three adapters over both rails on testnets.
-- `bun run e2e` pays that example for real, on Tempo's testnet and Base Sepolia, and writes each transaction to `.e2e/summary.md`. It reads the x402 payer's key from 1Password (`.env.e2e`); that wallet needs Base Sepolia USDC from https://faucet.circle.com.
+- `bun run e2e` pays that example for real, on Tempo's testnet and Base Sepolia, and writes each transaction to `.e2e/summary.md`. x402 is settled by x402.org's facilitator and once by Coinbase CDP's. It reads the x402 payer's key and a CDP API key from 1Password (`.env.e2e`); that wallet needs Base Sepolia USDC from https://faucet.circle.com.
 
 ## License
 

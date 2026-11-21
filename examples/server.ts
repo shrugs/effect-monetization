@@ -7,7 +7,7 @@
 // (with a funded testnet account, e.g. `MPPX_PRIVATE_KEY`). `bun run e2e` pays every route over both rails.
 import { Array, Config, Context, Effect, FileSystem, Layer, Option, Path, Schema, String as Str } from "effect"
 import { McpProtocol, McpSchema, McpServer } from "effect/ai"
-import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { Etag, FetchHttpClient, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Store, tempo } from "mppx/server"
 
@@ -28,7 +28,9 @@ const methods = (recipient: `0x${string}`) => [tempo.charge({ testnet: true, rec
 const payments = (recipient: `0x${string}`) =>
   Layer.mergeAll(
     Mpp.layer({ methods: methods(recipient), secretKey: Config.Redacted("MPP_SECRET_KEY") }),
-    X402.layer({ recipient, network: "eip155:84532", facilitator: { url: "https://x402.org/facilitator" } })
+    X402.layer({ recipient, network: "eip155:84532", facilitator: { url: "https://x402.org/facilitator" } }).pipe(
+      Layer.provide(FetchHttpClient.layer)
+    )
   ).pipe(Layer.provideMerge(Monetization.layer))
 
 // ── HttpApi ───────────────────────────────────────────────────────────────────

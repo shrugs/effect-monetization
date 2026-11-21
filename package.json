@@ -67,8 +67,6 @@
     "e2e": "op run --env-file=.env.e2e -- vitest run --config vitest.e2e.config.ts"
   },
   "peerDependencies": {
-    "@x402/core": "^2.29.0",
-    "@x402/evm": "^2.29.0",
     "effect": "^4.0.0",
     "mppx": "^0.21.1"
   },
@@ -90,12 +88,6 @@
     "vitest": "^5.1.1"
   },
   "peerDependenciesMeta": {
-    "@x402/core": {
-      "optional": true
-    },
-    "@x402/evm": {
-      "optional": true
-    },
     "mppx": {
       "optional": true
     }
