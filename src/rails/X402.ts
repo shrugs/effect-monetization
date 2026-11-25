@@ -288,6 +288,7 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
 
     return Option.some({
       rail: "x402",
+      method: "x402",
       reference: settled.transaction,
       payer: settled.payer ?? verified.payer ?? null,
       headers: { "payment-response": yield* Effect.orDie(Schema.encodeEffect(ResponseHeader)(settled)) },

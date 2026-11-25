@@ -11,6 +11,21 @@ export type MppOptions = Omit<Mppx.create.Config<Mppx.Methods, Transport.Http>, 
   readonly secretKey: Redacted.Redacted<string> | Config.Config<Redacted.Redacted<string>>
 }
 
+type KeyOf<Method> = Method extends {
+  readonly name: infer Name extends string
+  readonly intent: infer Intent extends string
+}
+  ? `${Name}/${Intent}`
+  : never
+
+/**
+ * The keys `Price.methods` can have for `methods`, mppx's `"<name>/<intent>"` of each:
+ * `Price<Mpp.MethodKey<typeof methods>>`.
+ */
+export type MethodKey<Methods extends Mppx.Methods> = KeyOf<
+  Methods[number] extends infer Method ? (Method extends ReadonlyArray<infer Inner> ? Inner : Method) : never
+>
+
 /** The payer a credential names (`did:pkh:eip155:<chain>:<address>`), as its address. */
 const payerOf = (source: string | undefined) =>
   source === undefined ? null : Array.lastNonEmpty(Str.split(":")(source))
@@ -38,10 +53,11 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     const { method, url, scope } = route(carrier)
 
     // Without its undefined fields: mppx reads a present `expires` as the offer's, even when it is undefined.
-    const handler = charge(defined({ ...chargeRequest(price), scope, expires: price.expires, meta: price.meta }))
+    const options = defined({ scope, expires: price.expires, meta: price.meta })
 
     // Without a credential, mppx answers one challenge per offered method.
-    return Effect.promise(() => handler(new Request(url, { method }))).pipe(
+    return Effect.sync(() => charge(price, options)).pipe(
+      Effect.flatMap((handler) => Effect.promise(() => handler(new Request(url, { method })))),
       Effect.flatMap((result) =>
         result.status === 402
           ? Effect.succeed(Challenge.deserializeList(result.challenge.headers.get("www-authenticate") ?? ""))
@@ -87,18 +103,21 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     const credential = serialized.value
     const { method, url, headers, scope } = route(carrier)
 
-    const verifyOptions: Mppx.VerifyCredentialOptions = {
-      scope,
-      // The request fields the challenge is bound to; mppx also picks the method by them.
-      request: defined({ amount: price.amount, externalId: price.externalId }),
-      capturedRequest: { headers, method, url },
-      meta: price.meta
-    }
-
     const parsed = yield* Effect.try({
       try: () => Credential.deserialize(credential),
       catch: () => Refused.make({ reason: "Malformed payment credential" })
     })
+
+    // mppx verifies with the method the credential's challenge names, so the amount is that method's own.
+    const { amount, externalId } = chargeRequest(price, `${parsed.challenge.method}/${parsed.challenge.intent}`)
+
+    const verifyOptions: Mppx.VerifyCredentialOptions = {
+      scope,
+      // The request fields the challenge is bound to.
+      request: defined({ amount, externalId }),
+      capturedRequest: { headers, method, url },
+      meta: price.meta
+    }
 
     const matching = Array.filter(
       methods,
@@ -126,6 +145,7 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
 
     return Option.some({
       rail: "mpp",
+      method: receipt.method,
       reference: receipt.reference,
       payer: payerOf(parsed.source),
       headers: { "payment-receipt": Receipt.serialize(receipt) },

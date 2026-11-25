@@ -40,6 +40,33 @@ const price: Price = { amount: "0.002", description: "One render", externalId: "
 
 MPP binds `externalId`, `expires` and `meta` into its challenge. x402 has nowhere to put them, so it charges the amount only.
 
+An MPP method can have its own amount (and description), keyed by mppx's `"<name>/<intent>"`, for a method that costs more to settle. Here a card pays $51.45, and a Tempo wallet or x402 pays $49.95:
+
+```ts
+import { Paid, type Price } from "effect-monetization"
+import { Mpp } from "effect-monetization/mpp"
+import { stripe, tempo } from "mppx/server"
+
+const methods = [
+  tempo.charge({ recipient: "0x…" }),
+  stripe.charge({ secretKey: "sk_…", networkId: "internal", paymentMethodTypes: ["card"], currency: "usd", decimals: 2 })
+]
+
+const Payments = Mpp.layer({ methods, secretKey }).pipe(Layer.provideMerge(Monetization.layer))
+
+// Typed by the methods, so a misspelt key doesn't compile.
+const price: Price<Mpp.MethodKey<typeof methods>> = {
+  amount: "49.95",
+  methods: { "stripe/charge": { amount: "51.45", description: "Order, by card" } }
+}
+
+// In the paid handler:
+const paid = yield* Paid
+paid.method // "stripe", "tempo", or "x402" on the x402 rail
+```
+
+Each method's challenge carries its own amount, and a credential is verified at the amount of the method it pays with. A method's `canOffer` (Stripe's minimum charge) sees its own amount, so a method under its minimum is left out and the rest are still offered. An amount for a method the rail doesn't have is ignored, so one price serves an environment without that method.
+
 ## HttpApi endpoints
 
 Put a price on an endpoint with the `Charge` annotation and add the `Payment` middleware.
@@ -68,7 +95,7 @@ Endpoints without `Charge` pass through. A request without a credential gets a 4
 
 1. Without a valid credential the handler doesn't run: a 402 with fresh challenges and, for a refused credential, the reason.
 2. The payment is settled. A failure that isn't the payer's (an RPC error, say) is a 5xx.
-3. The handler runs and reads the payment as `Paid` (`reference` is the transaction, `payer` the paying address).
+3. The handler runs and reads the payment as `Paid` (`reference` is the transaction, `payer` the paying address, `method` what paid: mppx's method name, such as `"tempo"` or `"stripe"`, and `"x402"` on x402).
 4. The response carries the receipt (`Payment-Receipt` or `PAYMENT-RESPONSE`), whatever the handler answered.
 
 The client pays even if the handler then fails, so a paid handler should fail rarely and refund when it does.

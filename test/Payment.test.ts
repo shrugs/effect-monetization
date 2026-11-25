@@ -11,42 +11,66 @@
  * - the client disconnects mid-settlement and the interrupt abandons the broadcast, so the payment can land with
  *   nothing observing it (no receipt, no error): settlement must run to completion before the interrupt takes effect;
  * - an infrastructure failure is not logged at error level when the server's HTTP logger is off;
- * - the OpenAPI document lacks `x-payment-info` (in base units) or the 402 response on priced operations.
+ * - the OpenAPI document lacks `x-payment-info` (in base units) or the 402 response on priced operations;
+ * - a method with its own price is offered, or documented, at the default amount (or the others at its amount);
+ * - a credential settles at another method's amount: the cheaper method's credential is accepted for the dearer
+ *   one, relabelled or not, or a method's credential is checked against the default amount instead of its own;
+ * - per-method prices bypass a method's `canOffer`, or one method dropping out withdraws the others;
+ * - a price with an amount for a method the rail doesn't have fails, or changes what the others are charged;
+ * - `Mpp.MethodKey` accepts a key that is none of the methods', or refuses one that is;
+ * - a price without per-method amounts is offered or settled differently than before;
+ * - the receipt doesn't say which method paid.
  */
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Effect, Fiber, FileSystem, Layer, Logger, Path, Redacted, Schema, String as Str } from "effect"
+import {
+  Array as Arr,
+  DateTime,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Path,
+  Redacted,
+  Schema,
+  String as Str
+} from "effect"
 import { Etag, HttpPlatform, HttpRouter, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Challenge, Credential, Errors, Method, Receipt, z } from "mppx"
 
 import { Charge, Payment } from "../src/http-api.ts"
-import { Carrier, Monetization } from "../src/index.ts"
+import { Carrier, Monetization, type Price } from "../src/index.ts"
 import { MppOpenApi } from "../src/mpp-openapi.ts"
 import { Mpp } from "../src/mpp.ts"
 
 /** A deterministic charge method: the credential payload is `{ token }`, and "good" is the only valid token. */
-const testCharge = Method.from({
-  name: "test",
-  intent: "charge",
-  schema: {
-    credential: { payload: z.object({ token: z.string() }) },
-    request: z.pipe(
-      // Loose, so an option that is not mppx's would show up in the challenge and in `x-payment-info`.
-      z.looseObject({
-        amount: z.string(),
-        currency: z.string(),
-        decimals: z.number(),
-        recipient: z.optional(z.string()),
-        description: z.optional(z.string())
-      }),
-      z.transform(({ amount, decimals, ...rest }) => {
-        const [whole, fraction = ""] = Str.split(amount, ".")
+const chargeMethod = <const Name extends string>(name: Name) =>
+  Method.from({
+    name,
+    intent: "charge",
+    schema: {
+      credential: { payload: z.object({ token: z.string() }) },
+      request: z.pipe(
+        // Loose, so an option that is not mppx's would show up in the challenge and in `x-payment-info`.
+        z.looseObject({
+          amount: z.string(),
+          currency: z.string(),
+          decimals: z.number(),
+          recipient: z.optional(z.string()),
+          description: z.optional(z.string())
+        }),
+        z.transform(({ amount, decimals, ...rest }) => {
+          const [whole, fraction = ""] = Str.split(amount, ".")
 
-        return { ...rest, amount: BigInt(whole + Str.padEnd(decimals, "0")(fraction)).toString() }
-      })
-    )
-  }
-})
+          return { ...rest, amount: BigInt(whole + Str.padEnd(decimals, "0")(fraction)).toString() }
+        })
+      )
+    }
+  })
+
+const testCharge = chargeMethod("test")
 
 const makeLedger = () => ({
   events: Array.of<string>(),
@@ -101,6 +125,19 @@ const validatingMethod = (ledger: Ledger) =>
       return settle(ledger)
     }
   })
+
+/** A second method, as a card is: not offered under $0.50, and settled as the "card" payment `pi_1`. */
+const cardMethod = Method.toServer(chargeMethod("card"), {
+  defaults,
+  canOffer: ({ request }) => BigInt(request.amount) >= 500_000n,
+  verify: async () =>
+    Receipt.from({
+      method: "card",
+      reference: "pi_1",
+      status: "success",
+      timestamp: DateTime.formatIso(DateTime.nowUnsafe())
+    })
+})
 
 const Ok = Schema.Struct({ ok: Schema.Boolean })
 
@@ -384,6 +421,171 @@ describe("Payment", () => {
   })
 })
 
+/** Asks for `/order` at `price` over a rail with the "test" and "card" methods, paying with `authorization`. */
+const order = (price: Price, authorization?: string) =>
+  Effect.gen(function* () {
+    const monetization = yield* Monetization
+
+    return yield* monetization.pay(
+      price,
+      Carrier.Http({
+        method: "POST",
+        url: new URL("http://test.local/order"),
+        headers: new Headers(authorization === undefined ? {} : { authorization })
+      })
+    )
+  })
+
+/** The unpaid `/order`'s challenges at `price`. */
+const offered = (price: Price) =>
+  Effect.map(Effect.flip(order(price)), (required) =>
+    Challenge.deserializeList(required.headers["www-authenticate"] ?? "")
+  )
+
+const amounts = (challenges: ReadonlyArray<Challenge.Challenge>) =>
+  Arr.map(challenges, (challenge) => [challenge.method, challenge.request["amount"]])
+
+/** A valid credential for the challenge of `method`. */
+const credentialFor = (challenges: ReadonlyArray<Challenge.Challenge>, method: string) =>
+  Credential.serialize(
+    Credential.from({
+      challenge: Option.getOrThrow(Arr.findFirst(challenges, (challenge) => challenge.method === method)),
+      payload: { token: "good" }
+    })
+  )
+
+/** MPP's challenges as an MCP 402's data carries them. */
+const McpChallenges = Schema.Array(
+  Schema.Struct({ method: Schema.String, request: Schema.Struct({ amount: Schema.String }) })
+)
+
+const TwoMethods = Mpp.layer({
+  methods: [validatingMethod(makeLedger()), cardMethod],
+  realm: "test.local",
+  secretKey: Redacted.make(Str.repeat(32)("s"))
+}).pipe(Layer.provideMerge(Monetization.layer))
+
+const perMethod: Price = { amount: "1", methods: { "card/charge": { amount: "1.5", description: "By card" } } }
+
+describe("Per-method prices", () => {
+  it.effect("offers each method at its own amount and description", () =>
+    Effect.gen(function* () {
+      const challenges = yield* offered({ ...perMethod, description: "An order" })
+      assert.deepStrictEqual(amounts(challenges), [
+        ["test", "1000000"],
+        ["card", "1500000"]
+      ])
+      assert.deepStrictEqual(
+        Arr.map(challenges, (challenge) => challenge.description),
+        ["An order", "By card"]
+      )
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("settles each method's credential at its own amount, and says which method paid", () =>
+    Effect.gen(function* () {
+      const challenges = yield* offered(perMethod)
+      const card = yield* order(perMethod, credentialFor(challenges, "card"))
+      assert.deepStrictEqual([card.rail, card.method, card.reference], ["mpp", "card", "pi_1"])
+      const test = yield* order(perMethod, credentialFor(challenges, "test"))
+      assert.deepStrictEqual([test.rail, test.method, test.reference], ["mpp", "test", "tx-1"])
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("refuses a credential at an amount that is another method's", () =>
+    Effect.gen(function* () {
+      const challenges = yield* offered(perMethod)
+      const cheap = Option.getOrThrow(Arr.findFirst(challenges, (challenge) => challenge.method === "test"))
+
+      // The cheaper method's challenge relabelled as the dearer method's.
+      const relabelled = Credential.serialize(
+        Credential.from({ challenge: { ...cheap, method: "card" }, payload: { token: "good" } })
+      )
+
+      assert.strictEqual((yield* Effect.flip(order(perMethod, relabelled))).refusedBy, "mpp")
+
+      // The amounts swapped: each credential's amount is now the other method's, and neither is its own.
+      const swapped: Price = { amount: "1.5", methods: { "card/charge": { amount: "1" } } }
+
+      for (const method of ["test", "card"]) {
+        const refused = yield* Effect.flip(order(swapped, credentialFor(challenges, method)))
+        assert.strictEqual(refused.refusedBy, "mpp")
+        assert.include(refused.message, "amount")
+      }
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("drops a method under its minimum and still offers the others, on both carriers", () =>
+    Effect.gen(function* () {
+      const monetization = yield* Monetization
+      const call = Carrier.Mcp({ tool: "order", meta: {}, host: "test.local" })
+
+      const overMcp = (price: Price) =>
+        Effect.flip(monetization.pay(price, call)).pipe(
+          Effect.flatMap((required) => Schema.decodeUnknownEffect(McpChallenges)(required.data["challenges"])),
+          Effect.map(Arr.map((challenge) => [challenge.method, challenge.request.amount]))
+        )
+
+      const cents: Price = { amount: "0.01", methods: { "card/charge": { amount: "0.02" } } }
+      const onlyTest = [["test", "10000"]]
+      const overHttp = yield* offered(cents)
+      const overMcpToo = yield* overMcp(cents)
+      assert.deepStrictEqual(amounts(overHttp), onlyTest)
+      assert.deepStrictEqual(overMcpToo, onlyTest)
+
+      // A wallet price under the card's minimum doesn't withdraw a card price over it.
+      const sandbox: Price = { amount: "0.01", methods: { "card/charge": { amount: "1.5" } } }
+
+      const both = [
+        ["test", "10000"],
+        ["card", "1500000"]
+      ]
+
+      const sandboxOverHttp = yield* offered(sandbox)
+      const sandboxOverMcp = yield* overMcp(sandbox)
+      assert.deepStrictEqual(amounts(sandboxOverHttp), both)
+      assert.deepStrictEqual(sandboxOverMcp, both)
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("charges every method the one amount when a price has no per-method amounts", () =>
+    Effect.gen(function* () {
+      const price: Price = { amount: "1" }
+      const challenges = yield* offered(price)
+      assert.deepStrictEqual(amounts(challenges), [
+        ["test", "1000000"],
+        ["card", "1000000"]
+      ])
+      const receipt = yield* order(price, credentialFor(challenges, "card"))
+      assert.strictEqual(receipt.method, "card")
+      const underMinimum = yield* offered({ amount: "0.01" })
+      assert.deepStrictEqual(amounts(underMinimum), [["test", "10000"]])
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("ignores an amount for a method the rail doesn't have", () =>
+    Effect.gen(function* () {
+      const methods = [validatingMethod(makeLedger()), cardMethod]
+
+      const typed: Price<Mpp.MethodKey<typeof methods>> = {
+        amount: "1",
+        methods: {
+          "card/charge": { amount: "1.5" },
+          "test/charge": { amount: "2" },
+          // @ts-expect-error: "wire/charge" is none of the methods' keys.
+          "wire/charge": { amount: "9" }
+        }
+      }
+
+      const challenges = yield* offered(typed)
+      assert.deepStrictEqual(amounts(challenges), [
+        ["test", "2000000"],
+        ["card", "1500000"]
+      ])
+    }).pipe(Effect.provide(TwoMethods))
+  )
+})
+
 /** The parts of the OpenAPI document asserted on below; `fromApi`'s type has no extension keys. */
 const DocumentedOperation = Schema.Struct({
   responses: Schema.Record(Schema.String, Schema.Unknown),
@@ -428,6 +630,39 @@ describe("MppOpenApi", () => {
       assert.property(spec.paths["/paid"]?.post?.responses, "402")
       assert.notProperty(spec.paths["/free"]?.get, "x-payment-info")
       assert.deepStrictEqual(spec["x-service-info"], { categories: ["test"] })
+    })
+  )
+
+  it.effect("documents each method's own amount", () =>
+    Effect.gen(function* () {
+      const Orders = HttpApi.make("orders").add(
+        HttpApiGroup.make("orders").add(
+          HttpApiEndpoint.post("order", "/order", { success: Ok }).annotate(Charge, perMethod)
+        )
+      )
+
+      const spec = yield* Schema.decodeUnknownEffect(DocumentedSpec)(
+        OpenApi.fromApi(
+          MppOpenApi.annotate(Orders, {
+            methods: [validatingMethod(makeLedger()), cardMethod],
+            serviceInfo: { categories: ["test"] }
+          })
+        )
+      )
+
+      assert.deepStrictEqual(spec.paths["/order"]?.post?.["x-payment-info"], {
+        offers: [
+          { amount: "1000000", currency: "usd", intent: "charge", method: "test", recipient: "acct_1" },
+          {
+            amount: "1500000",
+            currency: "usd",
+            description: "By card",
+            intent: "charge",
+            method: "card",
+            recipient: "acct_1"
+          }
+        ]
+      })
     })
   )
 })

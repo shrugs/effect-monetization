@@ -11,9 +11,16 @@ const plain = <A>(value: A): Effect.Effect<JsonObject> =>
   Schema.encodeEffect(UnknownText)(value).pipe(Effect.flatMap(Schema.decodeEffect(JsonObjectText)), Effect.orDie)
 
 /** What a call costs, in US dollars (`amount: "0.002"`). Each rail charges it in its own dollar stablecoin. */
-export interface Price {
+export interface Price<Key extends string = string> {
   readonly amount: string
   readonly description?: string | undefined
+  /**
+   * MPP payment methods charged their own amount, by mppx's `"<name>/<intent>"` (`{ "stripe/charge": { amount:
+   * "51.45" } }`). Every other method, and x402, is charged `amount`; a method the rail doesn't have is ignored, so
+   * `Key` (`Mpp.MethodKey`) is what catches a misspelt one.
+   */
+  readonly methods?:
+    Readonly<Partial<Record<Key, { readonly amount: string; readonly description?: string | undefined }>>> | undefined
   /** The merchant's id for what is bought (an order, a quote), bound into the payment where the rail can. */
   readonly externalId?: string | undefined
   /** ISO 8601 time after which the offer is no longer honoured, where the rail can bind one. */
@@ -42,7 +49,9 @@ export interface Offer {
 /** A settled payment. `headers` (over HTTP) or `meta` (an MCP result's `_meta`) carry the rail's receipt to the payer. */
 export interface Receipt {
   readonly rail: string
-  /** The payment's id on the rail: a transaction hash. */
+  /** What paid on the rail: the name of mppx's payment method (`"tempo"`, `"stripe"`), and `"x402"` on x402. */
+  readonly method: string
+  /** The payment's id on the rail: a transaction hash, or the method's own id (a Stripe PaymentIntent). */
   readonly reference: string
   /** The paying address, when the rail names one. */
   readonly payer: string | null

@@ -4,7 +4,7 @@ import { generate, type ServiceInfo } from "mppx/discovery"
 import { Mppx } from "mppx/server"
 
 import { Charge } from "../adapters/HttpApi.ts"
-import { chargeHandler, chargeRequest } from "../rails/mppx.ts"
+import { chargeHandler } from "../rails/mppx.ts"
 
 type Operation = { "x-payment-info"?: unknown; responses?: OpenApi.OpenAPISpecResponses }
 
@@ -40,7 +40,7 @@ export const annotate = <Id extends string, Groups extends HttpApiGroup.Constrai
 
         if (price === undefined) return
         routes.push({
-          handler: charge(chargeRequest(price)),
+          handler: charge(price),
           method: endpoint.method,
           path: String.replace(/:(\w+)\??/g, "{$1}")(endpoint.path)
         })
