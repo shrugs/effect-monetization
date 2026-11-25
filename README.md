@@ -11,7 +11,7 @@ bun add mppx viem   # for MPP
 
 ## Rails
 
-`Monetization.layer` holds the rails an app accepts. Each rail's layer opens it; leave one out and the app doesn't offer it.
+`Monetization.layer` holds the payment rails an app accepts (MPP, x402). Each rail's layer opens it; leave one out and the app doesn't offer it.
 
 ```ts
 import { Config, Layer } from "effect"
@@ -30,7 +30,10 @@ const Payments = Layer.mergeAll(
 ```
 
 - `Mpp.layer` takes the options of mppx's `Mppx.create`, except that `secretKey` is a `Redacted` or a `Config` of one.
-- `X402.layer` charges a network's dollar stablecoin (USDC on most) by x402's `exact` scheme on an EVM chain. It needs no x402 package: the facilitator verifies and settles, asked over Effect's `HttpClient`, so provide one (`FetchHttpClient.layer`). For a facilitator that needs credentials (Coinbase CDP's, for Base mainnet), `facilitator.headers` is an Effect of each call's headers: `(operation) => Effect.succeed({ authorization: "Bearer …" })`. `e2e/cdp.ts` is CDP's: its URL, and the JWT it wants signed for each call.
+- `X402.layer` charges a network's dollar stablecoin (USDC on most) by x402's `exact` scheme on an EVM chain. It needs no x402 package: the facilitator verifies and settles over Effect's `HttpClient`, so provide one (`FetchHttpClient.layer`).
+- For a facilitator that needs credentials (Coinbase CDP's, for Base mainnet), `facilitator.headers` is an Effect of each call's headers: `(operation) => Effect.succeed({ authorization: "Bearer …" })`. `e2e/cdp.ts` shows CDP's: its URL and the JWT it wants signed for each call.
+
+## Prices
 
 A price is in US dollars, and each rail charges it in its own dollar stablecoin:
 
@@ -40,7 +43,7 @@ const price: Price = { amount: "0.002", description: "One render", externalId: "
 
 MPP binds `externalId`, `expires` and `meta` into its challenge. x402 has nowhere to put them, so it charges the amount only.
 
-An MPP method can have its own amount (and description), keyed by mppx's `"<name>/<intent>"`, for a method that costs more to settle. Here a card pays $51.45, and a Tempo wallet or x402 pays $49.95:
+An MPP method that costs more to settle can have its own amount (and description), keyed by mppx's `"<name>/<intent>"`. Here a card pays $51.45, and a Tempo wallet or x402 pays $49.95:
 
 ```ts
 import { Paid, type Price } from "effect-monetization"
@@ -95,7 +98,7 @@ Endpoints without `Charge` pass through. A request without a credential gets a 4
 
 1. Without a valid credential the handler doesn't run: a 402 with fresh challenges and, for a refused credential, the reason.
 2. The payment is settled. A failure that isn't the payer's (an RPC error, say) is a 5xx.
-3. The handler runs and reads the payment as `Paid` (`reference` is the transaction, `payer` the paying address, `method` what paid: mppx's method name, such as `"tempo"` or `"stripe"`, and `"x402"` on x402).
+3. The handler runs and reads the payment as `Paid`. Its `reference` is the transaction, `payer` the paying address and `method` what paid: mppx's method name (such as `"tempo"` or `"stripe"`), or `"x402"` on x402.
 4. The response carries the receipt (`Payment-Receipt` or `PAYMENT-RESPONSE`), whatever the handler answered.
 
 The client pays even if the handler then fails, so a paid handler should fail rarely and refund when it does.
@@ -119,7 +122,9 @@ const paid = yield* Effect.serviceOption(Paid) // None when the call wasn't pric
 return McpSchema.CallToolResult.make({ content, _meta: paid.value.meta })
 ```
 
-An unpaid call fails with JSON-RPC error `-32042` (`-32043` when its MPP credential was refused), as MPP's MCP transport has it, with data `{ httpStatus: 402, challenges, x402 }`: MPP's challenges and x402's `PaymentRequired`. A refused x402 payment is answered as x402's MCP transport has it: a tool result with `isError`, its `PaymentRequired` (the reason in `error`) as `structuredContent` and as JSON text. Both are what mppx's own MPP-and-x402 server sends, and both mppx's and x402's MCP clients pay them. Credentials come in `_meta["x402/payment"]` or `_meta["org.paymentauth/credential"]`; `receipt.meta` holds the matching receipt key for the result's `_meta`.
+An unpaid call fails with JSON-RPC error `-32042` (`-32043` when its MPP credential was refused), as MPP's MCP transport has it. Its error data is `{ httpStatus: 402, challenges, x402 }`: MPP's challenges and x402's `PaymentRequired`. A refused x402 payment is answered as x402's MCP transport has it: a tool result with `isError`, its `PaymentRequired` (the reason in `error`) as `structuredContent` and as JSON text. Both are what mppx's own MPP-and-x402 server sends, and both mppx's and x402's MCP clients pay them.
+
+Credentials come in `_meta["x402/payment"]` or `_meta["org.paymentauth/credential"]`; `receipt.meta` holds the matching receipt key for the result's `_meta`.
 
 Returning `None` from the price function charges nothing and runs the handler, so a call that shouldn't be paid for (bad arguments, something already bought) gets the handler's own answer.
 
