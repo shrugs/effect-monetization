@@ -1,7 +1,9 @@
 // Pays the example app (examples/server.ts) for real, on testnets: every adapter (HttpApi, a hand-routed Request,
 // an MCP tool) over each rail (MPP on Tempo's testnet, x402 with USDC on Base Sepolia), and
 // checks each payment's transaction on its chain. x402 is settled by x402.org's facilitator, and once more by
-// Coinbase CDP's, which needs a CDP API key (`COINBASE_API_KEY_ID`, `COINBASE_API_KEY_SECRET`). Run: `bun run e2e`.
+// Coinbase CDP's, which needs a CDP API key (`COINBASE_API_KEY_ID`, `COINBASE_API_KEY_SECRET`). MPP's Stripe method is
+// paid once in Stripe's test mode, by a Shared Payment Token (SPT) for a test card, minted with a test-mode secret key
+// (`STRIPE_SECRET_KEY`) of an account with SPT preview access. Run: `bun run e2e`.
 //
 // MPP is paid by a fresh account funded from Tempo's faucet. x402 is paid by the wallet whose key is in 1Password
 // (`X402_PAYER_KEY`, .env.e2e); it needs Base Sepolia USDC (https://faucet.circle.com) and pays itself, so its
@@ -16,10 +18,11 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import type { PaymentPayload } from "@x402/core/types"
 import { toClientEvmSigner } from "@x402/evm"
 import { ExactEvmScheme } from "@x402/evm/exact/client"
-import { Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect"
+import { Config, Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Challenge, Credential, Mcp, Receipt } from "mppx"
-import { Mppx, tempo } from "mppx/client"
+import { Mppx, stripe as stripePayer, tempo } from "mppx/client"
+import { Store, stripe, tempo as tempoMethod } from "mppx/server"
 import { createPublicClient, erc20Abi, formatUnits, type Hex, http, isHex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { baseSepolia, tempoModerato } from "viem/chains"
@@ -28,7 +31,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { serve } from "../examples/server.ts"
 import { challenge, pay, stamp } from "../src/fetch.ts"
-import { Monetization } from "../src/index.ts"
+import { Monetization, type Price } from "../src/index.ts"
+import { Mpp } from "../src/mpp.ts"
 import { X402 } from "../src/x402.ts"
 import { facilitator as cdpFacilitator } from "./cdp.ts"
 
@@ -55,6 +59,12 @@ const recipientKey = process.env.X402_RECIPIENT_KEY
 
 if (recipientKey === undefined || !isHex(recipientKey)) {
   throw new Error("X402_RECIPIENT_KEY isn't set: run `bun run e2e`, which reads it from 1Password")
+}
+
+const stripeKey = process.env.STRIPE_SECRET_KEY
+
+if (stripeKey === undefined || !/^[rs]k_test_/.test(stripeKey)) {
+  throw new Error("STRIPE_SECRET_KEY isn't a test-mode key: run `bun run e2e`, which reads it from 1Password")
 }
 
 const x402Payer = privateKeyToAccount(key)
@@ -85,6 +95,81 @@ const cdpApp = (init?: RequestInit) =>
       Effect.catchTag("PaymentRequired", (error) => Effect.succeed(challenge(error)))
     )
   )
+
+// ── Stripe ────────────────────────────────────────────────────────────────────
+
+const STRIPE = "https://api.stripe.com/v1"
+
+/** The Stripe API version that has SPTs, which are in preview. */
+const STRIPE_VERSION = "2026-07-29.preview"
+
+const stripeHeaders = { authorization: `Basic ${btoa(`${stripeKey}:`)}`, "stripe-version": STRIPE_VERSION }
+
+const stripeMethods = [
+  tempoMethod.charge({ testnet: true, recipient: x402Payer.address, store: Store.memory() }),
+  stripe.charge({
+    secretKey: stripeKey,
+    // The test helper grants its token to the key's own account, so the profile the challenge names isn't read.
+    networkId: "internal",
+    paymentMethodTypes: ["card"],
+    currency: "usd",
+    decimals: 2
+  })
+]
+
+/** Under Stripe's minimum charge on Tempo, and at it by card. */
+const stripePrice: Price<Mpp.MethodKey<typeof stripeMethods>> = {
+  amount: "0.001",
+  description: "Paid by SPT",
+  methods: { "stripe/charge": { amount: "0.50" } }
+}
+
+/** MPP alone, with Stripe's method beside Tempo's. */
+const spt = ManagedRuntime.make(
+  Mpp.layer({ methods: stripeMethods, secretKey: Config.Redacted("MPP_SECRET_KEY") }).pipe(
+    Layer.provideMerge(Monetization.layer)
+  )
+)
+
+/** A hand-routed Request paid through `spt`. */
+const sptApp = (input: string | URL | Request, init?: RequestInit) =>
+  spt.runPromise(
+    pay(stripePrice, new Request(input, init)).pipe(
+      Effect.map((receipt) => stamp(Response.json({ payment: receipt.reference, method: receipt.method }), receipt)),
+      Effect.catchTag("PaymentRequired", (error) => Effect.succeed(challenge(error)))
+    )
+  )
+
+const Minted = Schema.Struct({ id: Schema.String })
+
+const PaymentIntent = Schema.Struct({ status: Schema.String, amount: Schema.Number, currency: Schema.String })
+
+/** Pays Stripe challenges with an SPT for Stripe's test Visa, minted by its test helper as the paying agent's wallet would. */
+const stripeClient = Mppx.create({
+  methods: [
+    stripePayer.charge({
+      paymentMethod: "pm_card_visa",
+      createToken: async ({ amount, currency, expiresAt, paymentMethod }) => {
+        const response = await fetch(`${STRIPE}/test_helpers/shared_payment/granted_tokens`, {
+          method: "POST",
+          headers: stripeHeaders,
+          body: new URLSearchParams({
+            payment_method: paymentMethod ?? "",
+            "usage_limits[currency]": currency,
+            "usage_limits[max_amount]": amount,
+            "usage_limits[expires_at]": String(expiresAt)
+          })
+        })
+
+        expect(response.status, await response.clone().text()).toBe(200)
+
+        return Schema.decodeUnknownSync(Minted)(await response.json()).id
+      }
+    })
+  ],
+  polyfill: false,
+  fetch: Object.assign(sptApp, { preconnect: fetch.preconnect })
+})
 
 const base = createPublicClient({ chain: baseSepolia, transport: http() })
 
@@ -223,6 +308,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await dispose()
   await cdp.dispose()
+  await spt.dispose()
 
   await writeFile(
     ".e2e/summary.md",
@@ -329,6 +415,44 @@ describe("hand-routed Request settled by Coinbase CDP's facilitator", () => {
 
     expect(refusal.error).toMatch(/^x402: /)
     expect(refusal.accepts.length).toBeGreaterThan(0)
+  })
+})
+
+describe("hand-routed Request with MPP's Stripe method", () => {
+  const url = `${BASE}/spt`
+
+  it("offers Tempo and Stripe each at its own amount", async () => {
+    const response = await sptApp(url)
+
+    expect(response.status).toBe(402)
+
+    // Tempo offers a challenge per currency it takes.
+    const offered = Challenge.fromResponseList(response).map(({ method, request }) => [method, request.amount])
+
+    expect(Object.fromEntries(offered)).toEqual({ tempo: "1000", stripe: "50" })
+  })
+
+  it("is paid by a Shared Payment Token", async () => {
+    const response = await stripeClient.fetch(url)
+
+    expect(response.status, await response.clone().text()).toBe(200)
+    const receipt = Receipt.fromResponse(response)
+
+    expect(receipt.method).toBe("stripe")
+    expect(await response.json()).toEqual({ payment: receipt.reference, method: "stripe" })
+
+    // The receipt's reference is the PaymentIntent the SPT paid.
+    const intent = await fetch(`${STRIPE}/payment_intents/${receipt.reference}`, { headers: stripeHeaders })
+
+    expect(Schema.decodeUnknownSync(PaymentIntent)(await intent.json())).toEqual({
+      status: "succeeded",
+      amount: 50,
+      currency: "usd"
+    })
+
+    payments.push(
+      `hand-routed Request, MPP by Stripe SPT: https://dashboard.stripe.com/test/payments/${receipt.reference}`
+    )
   })
 })
 

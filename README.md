@@ -29,7 +29,7 @@ const Payments = Layer.mergeAll(
 ).pipe(Layer.provideMerge(Monetization.layer))
 ```
 
-- `Mpp.layer` takes the options of mppx's `Mppx.create`, except that `secretKey` is a `Redacted` or a `Config` of one.
+- `Mpp.layer` takes the options of mppx's `Mppx.create`, except that `secretKey` is a `Redacted` or a `Config` of one. Its methods are mppx's: `tempo.charge` for a Tempo wallet, `stripe.charge` for a card or Link wallet paying by a Stripe [Shared Payment Token](#shared-payment-tokens).
 - `X402.layer` charges a network's dollar stablecoin (USDC on most) by x402's `exact` scheme on an EVM chain. It needs no x402 package: the facilitator verifies and settles over Effect's `HttpClient`, so provide one (`FetchHttpClient.layer`).
 - For a facilitator that needs credentials (Coinbase CDP's, for Base mainnet), `facilitator.headers` is an Effect of each call's headers: `(operation) => Effect.succeed({ authorization: "Bearer …" })`. `e2e/cdp.ts` shows CDP's: its URL and the JWT it wants signed for each call.
 
@@ -52,7 +52,13 @@ import { stripe, tempo } from "mppx/server"
 
 const methods = [
   tempo.charge({ recipient: "0x…" }),
-  stripe.charge({ secretKey: "sk_…", networkId: "internal", paymentMethodTypes: ["card"], currency: "usd", decimals: 2 })
+  stripe.charge({
+    secretKey: "sk_…",
+    networkId: "profile_…",
+    paymentMethodTypes: ["card", "link"],
+    currency: "usd",
+    decimals: 2
+  })
 ]
 
 const Payments = Mpp.layer({ methods, secretKey }).pipe(Layer.provideMerge(Monetization.layer))
@@ -69,6 +75,14 @@ paid.method // "stripe", "tempo", or "x402" on the x402 rail
 ```
 
 Each method's challenge carries its own amount, and a credential is verified at the amount of the method it pays with. A method's `canOffer` (Stripe's minimum charge) sees its own amount, so a method under its minimum is left out and the rest are still offered. An amount for a method the rail doesn't have is ignored, so one price serves an environment without that method.
+
+### Shared Payment Tokens
+
+`stripe.charge` is paid by a Stripe [Shared Payment Token](https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens) (SPT): the payer's wallet (Link, through [`link-cli mpp pay`](https://docs.stripe.com/payments/machine/mpp), or any agent that issues SPTs) grants your Stripe profile a token for the challenge's amount and sends it as the credential. Settling it creates a PaymentIntent, whose id is `Paid.reference`; `Paid.payer` is `null`, since an SPT doesn't name its payer.
+
+- `networkId` is your [Stripe profile](https://dashboard.stripe.com/profiles)'s id, which the payer grants the token to: `profile_…`, or `profile_test_…` in a sandbox.
+- `paymentMethodTypes` are what the token may be funded by: `"card"`, `"link"`.
+- SPTs are a Stripe preview, so the account needs access to them.
 
 ## HttpApi endpoints
 
@@ -147,7 +161,7 @@ const response = yield* pay(price, request).pipe(
 
 - Runs on Workers, Bun and Node. mppx's server imports `node:util`, so Cloudflare Workers need the `nodejs_compat` flag.
 - `examples/server.ts` serves all three adapters over both rails on testnets.
-- `bun run e2e` pays that example for real, on Tempo's testnet and Base Sepolia, and writes each transaction to `.e2e/summary.md`. x402 is settled by x402.org's facilitator and once by Coinbase CDP's. It reads the x402 payer's key and a CDP API key from 1Password (`.env.e2e`); that wallet needs Base Sepolia USDC from https://faucet.circle.com.
+- `bun run e2e` pays that example for real, on Tempo's testnet and Base Sepolia, and writes each transaction to `.e2e/summary.md`. x402 is settled by x402.org's facilitator and once by Coinbase CDP's, and MPP's Stripe method is paid once in Stripe's test mode, by an SPT for a test card. It reads the x402 payer's key, a CDP API key and a Stripe test-mode secret key from 1Password (`.env.e2e`); that wallet needs Base Sepolia USDC from https://faucet.circle.com.
 
 ## License
 
