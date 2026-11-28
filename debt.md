@@ -3,8 +3,9 @@
 ## x402 asks the facilitator twice per paid call
 
 `X402.settle` (src/rails/X402.ts) asks the facilitator to verify (POST `/verify`) and then, with nothing in between,
-to settle (POST `/settle`). x402 splits the two so a server can do its work between them; this library
-settles before the handler runs, so the verify only adds a facilitator round-trip to every paid x402 call.
+to settle (POST `/settle`). x402 splits the two so a server can do its work between them; `pay` settles before
+the handler runs, so there the verify only adds a facilitator round-trip to every paid x402 call. (`verify` and
+`settleAfter` do work between them, as x402 intends.)
 
 Dropping it means asking for `/settle` alone and refusing on `!settled.success`, which the code already does; the
 payer then comes from `settled.payer` only.

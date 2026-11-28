@@ -1,7 +1,7 @@
 import { Cause, Effect, type Layer, Option, Predicate, Record, Schema, SchemaGetter, String as Str } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 
-import { Carrier, Monetization, type Offer, type Price, type Rail, Refused } from "../Monetization.ts"
+import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../Monetization.ts"
 import { ASSETS } from "./x402Assets.ts"
 
 /** An EVM chain a dollar price can be charged on, as CAIP-2. */
@@ -254,10 +254,11 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
           })
   })
 
-  const settle = Effect.fn("X402.settle")(function* (price: Price, carrier: Carrier) {
+  /** The facilitator's `/verify`; the payment is taken only by the `/settle` of the `Pending` it answers. */
+  const verify = Effect.fn("X402.verify")(function* (price: Price, carrier: Carrier) {
     const carried = yield* payloadOf(carrier)
 
-    if (Option.isNone(carried)) return Option.none()
+    if (Option.isNone(carried)) return Option.none<Pending>()
     const payload = carried.value
     const requirements = yield* requirementsOf(price)
 
@@ -273,30 +274,43 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
       })
     }
 
-    const first = yield* ask("settle", SettleResponse, payload, requirements)
+    const settle = Effect.gen(function* () {
+      const first = yield* ask("settle", SettleResponse, payload, requirements)
 
-    // A payment that was broadcast and hasn't landed is asked after once more, as x402's server does: the
-    // facilitator answers for that transaction, and doesn't send another.
-    const pending = !first.success && first.errorReason === "settlement_pending" && first.transaction !== ""
-    const settled = pending ? yield* ask("settle", SettleResponse, payload, requirements) : first
+      // A payment that was broadcast and hasn't landed is asked after once more, as x402's server does: the
+      // facilitator answers for that transaction, and doesn't send another.
+      const pending = !first.success && first.errorReason === "settlement_pending" && first.transaction !== ""
+      const settled = pending ? yield* ask("settle", SettleResponse, payload, requirements) : first
 
-    if (!settled.success) {
-      return yield* Refused.make({
-        reason: `x402: ${brief(settled.errorMessage ?? settled.errorReason ?? "not settled")}`
-      })
-    }
+      if (!settled.success) {
+        return yield* Refused.make({
+          reason: `x402: ${brief(settled.errorMessage ?? settled.errorReason ?? "not settled")}`
+        })
+      }
 
-    return Option.some({
-      rail: "x402",
-      method: "x402",
-      reference: settled.transaction,
-      payer: settled.payer ?? verified.payer ?? null,
-      headers: { "payment-response": yield* Effect.orDie(Schema.encodeEffect(ResponseHeader)(settled)) },
-      meta: { [RESPONSE_META]: settled }
-    })
+      return {
+        rail: "x402",
+        method: "x402",
+        reference: settled.transaction,
+        payer: settled.payer ?? verified.payer ?? null,
+        headers: { "payment-response": yield* Effect.orDie(Schema.encodeEffect(ResponseHeader)(settled)) },
+        meta: { [RESPONSE_META]: settled }
+      }
+    }).pipe(Effect.withSpan("X402.settle"))
+
+    return Option.some<Pending>({ settle })
   })
 
-  return { name: "x402", offer, settle } satisfies Rail
+  const settle = (price: Price, carrier: Carrier) =>
+    Effect.flatMap(
+      verify(price, carrier),
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (pending) => Effect.asSome(pending.settle)
+      })
+    )
+
+  return { name: "x402", offer, verify, settle } satisfies Rail
 })
 
 /**

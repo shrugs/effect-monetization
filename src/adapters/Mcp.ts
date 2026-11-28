@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from "effect"
 import { McpSchema, McpServer } from "effect/ai"
 
-import { Carrier, Monetization, Paid, type PaymentRequired, type Price } from "../Monetization.ts"
+import { Carrier, Monetization, Paid, type PaymentRequired, type Price, Verified } from "../Monetization.ts"
 
 const JsonText = Schema.fromJsonString(Schema.Json)
 
@@ -52,14 +52,35 @@ const unpaid = Effect.fnUntraced(function* (error: PaymentRequired) {
   })
 })
 
+/** Whether a `settleAfter` handler settled its payment, or the rail refused it. */
+interface Settling {
+  settled: boolean
+  refused: PaymentRequired | undefined
+}
+
+/** Options of `paywall`. */
+export interface PaywallOptions {
+  /**
+   * Settle only after the work: the payment is verified before the handler runs, which reads it as `Verified` and runs
+   * its `settle` once its work has succeeded, putting the receipt's `meta` in its result's `_meta`. A handler that
+   * answers `isError` without settling charges nothing; one that answers otherwise without settling is a defect. A
+   * `settle` the rail refuses answers the call as an unpaid one, whatever the handler then does.
+   */
+  readonly settleAfter?: boolean | undefined
+}
+
 /**
  * MCP middleware that charges the tool calls it wraps. `price` is worked out from the call (`payload` holds its
  * parameters); `None` charges nothing and runs the handler, which is how a call that shouldn't be paid for (bad
  * arguments, something already bought) gets its own answer. An unpaid call fails with `McpPaymentRequired`, and one
  * whose x402 payment was refused is answered with x402's `isError` result. A paid one is settled before the handler
- * runs, which reads the payment as `Paid` and puts the receipt's `meta` in its result's `_meta`.
+ * runs, which reads the payment as `Paid` and puts the receipt's `meta` in its result's `_meta`; with `settleAfter`,
+ * it is settled by the handler once its work succeeds.
  */
-export const paywall = (price: (call: McpServer.MiddlewareOptions) => Effect.Effect<Option.Option<Price>>) =>
+export const paywall = (
+  price: (call: McpServer.MiddlewareOptions) => Effect.Effect<Option.Option<Price>>,
+  options: PaywallOptions = {}
+) =>
   McpServer.middleware()(
     Effect.gen(function* () {
       const monetization = yield* Monetization
@@ -77,10 +98,43 @@ export const paywall = (price: (call: McpServer.MiddlewareOptions) => Effect.Eff
             host: call.headers.host ?? "localhost"
           })
 
-          return yield* Effect.matchEffect(monetization.pay(asked.value, carrier), {
-            onSuccess: (receipt) => Effect.provideService(effect, Paid, receipt),
-            onFailure: unpaid
-          })
+          if (options.settleAfter !== true) {
+            return yield* Effect.matchEffect(monetization.pay(asked.value, carrier), {
+              onSuccess: (receipt) => Effect.provideService(effect, Paid, receipt),
+              onFailure: unpaid
+            })
+          }
+
+          const verification = yield* Effect.catch(monetization.verify(asked.value, carrier), unpaid)
+          const state: Settling = { settled: false, refused: undefined }
+
+          const settle = verification.settle.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                state.settled = true
+              })
+            ),
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                state.refused = error
+              })
+            )
+          )
+
+          // Whether the handler answers or fails, a settle the rail refused answers the call as unpaid.
+          const exit = yield* Effect.exit(Effect.provideService(effect, Verified, { ...verification, settle }))
+
+          if (state.refused !== undefined) return yield* unpaid(state.refused)
+          const result = yield* exit
+
+          // SAFETY: the middleware's result is the handler's CallToolResult, opaque only so it isn't swapped by accident.
+          if (!state.settled && (result as { readonly isError?: boolean }).isError !== true) {
+            return yield* Effect.die(
+              new Error(`effect-monetization: ${call.target} answered without settling its payment`)
+            )
+          }
+
+          return result
         })
     })
   )

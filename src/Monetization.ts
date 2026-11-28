@@ -69,13 +69,24 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
   reason: Schema.String
 }) {}
 
+/** A credential a rail has checked and not yet taken: nothing is charged until `settle` runs. */
+export interface Pending {
+  /** Takes the payment. It can still be refused (a token spent elsewhere meanwhile, a card declined). */
+  readonly settle: Effect.Effect<Settlement, Refused>
+}
+
 /** A payment protocol. Rails register with `Monetization`; each reads only its own credential off a carrier. */
 export interface Rail {
   /** Orders the rails: they are offered, and their credentials read, by name. */
   readonly name: string
   /** This rail's challenge for `price`; `reason` says why a credential was just refused. */
   readonly offer: (price: Price, carrier: Carrier, reason: string) => Effect.Effect<Offer>
-  /** Takes the payment the carrier's credential makes; `None` when it carries none for this rail. */
+  /**
+   * Checks the carrier's credential without taking the payment or changing any payment state; `None` when it
+   * carries none for this rail.
+   */
+  readonly verify: (price: Price, carrier: Carrier) => Effect.Effect<Option.Option<Pending>, Refused>
+  /** Takes the payment the carrier's credential makes, in one step; `None` when it carries none for this rail. */
   readonly settle: (price: Price, carrier: Carrier) => Effect.Effect<Option.Option<Settlement>, Refused>
 }
 
@@ -96,6 +107,20 @@ export class PaymentRequired extends Schema.TaggedError<PaymentRequired, { reado
 
 /** The payment taken for the current call, for its handler to read. */
 export class Paid extends Context.Service<Paid, Receipt>()("effect-monetization/Monetization/Paid") {}
+
+/** A payment verified and not yet taken. Until `settle` runs, nothing is charged on any rail. */
+export interface Verification {
+  /** The rail whose credential was verified. */
+  readonly rail: string
+  /**
+   * Takes the payment, once: running it again answers the same receipt. A rail that refuses it now fails it with a
+   * `PaymentRequired` with fresh challenges, as an unpaid call is.
+   */
+  readonly settle: Effect.Effect<Receipt, PaymentRequired>
+}
+
+/** The verified, unsettled payment of a call charged with `settleAfter`, for its handler to settle once its work succeeds. */
+export class Verified extends Context.Service<Verified, Verification>()("effect-monetization/Monetization/Verified") {}
 
 const byName = Order.mapInput(Order.String, (rail: Rail) => rail.name)
 
@@ -145,6 +170,26 @@ const make = Effect.sync(() => {
     return yield* PaymentRequired.make({ message, refusedBy: refusal?.rail ?? null, headers, data: yield* plain(data) })
   })
 
+  const verify = Effect.fn("Monetization.verify")(function* (price: Price, carrier: Carrier) {
+    for (const rail of rails) {
+      const refusedBy = (refused: Refused) => required(price, carrier, { rail: rail.name, reason: refused.reason })
+      const pending = yield* Effect.catch(rail.verify(price, carrier), refusedBy)
+
+      if (Option.isSome(pending)) {
+        const settle = pending.value.settle.pipe(
+          Effect.catch(refusedBy),
+          Effect.flatMap(carried),
+          // Once started, the payment may land, so a client disconnect must not abandon it.
+          Effect.uninterruptible
+        )
+
+        return { rail: rail.name, settle: yield* Effect.cached(settle) } satisfies Verification
+      }
+    }
+
+    return yield* required(price, carrier)
+  })
+
   const pay = Effect.fn("Monetization.pay")(function* (price: Price, carrier: Carrier) {
     for (const rail of rails) {
       // Uninterruptible: once started, the payment may land, so a client disconnect must not abandon it.
@@ -164,6 +209,7 @@ const make = Effect.sync(() => {
       Effect.sync(() => {
         rails = Array.sort(Array.append(rails, rail), byName)
       }),
+    verify,
     pay
   }
 })
@@ -183,6 +229,11 @@ export class Monetization extends Context.Service<
      * error, a bug) is a defect.
      */
     readonly pay: (price: Price, carrier: Carrier) => Effect.Effect<Receipt, PaymentRequired>
+    /**
+     * Verifies the carrier's credential for `price` without taking the payment, for work that should be paid for only
+     * if it succeeds: run the work, then `settle`. Fails as `pay` does; a verification never settled charges nothing.
+     */
+    readonly verify: (price: Price, carrier: Carrier) => Effect.Effect<Verification, PaymentRequired>
   }
 >()("effect-monetization/Monetization") {
   static readonly make = make

@@ -3,7 +3,7 @@ import { Challenge, Credential, Errors, Mcp, Receipt } from "mppx"
 import { Mppx, type Transport } from "mppx/server"
 
 import { defined } from "../internal.ts"
-import { Carrier, Monetization, type Offer, type Price, type Rail, Refused } from "../Monetization.ts"
+import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../Monetization.ts"
 import { chargeHandler, chargeRequest } from "./mppx.ts"
 
 /** `Mppx.create` options; the secret key comes as a `Redacted` or a `Config` of one. */
@@ -96,10 +96,11 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     }
   })
 
-  const settle = Effect.fn("Mpp.settle")(function* (price: Price, carrier: Carrier) {
+  /** The carrier's credential, checked; with `validate`, also by mppx where its method can (which `broadcast` does again). */
+  const prepare = Effect.fn("Mpp.verify")(function* (price: Price, carrier: Carrier, validate: boolean) {
     const serialized = yield* credentialOf(carrier)
 
-    if (Option.isNone(serialized)) return Option.none()
+    if (Option.isNone(serialized)) return Option.none<Pending>()
     const credential = serialized.value
     const { method, url, headers, scope } = route(carrier)
 
@@ -131,29 +132,52 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
 
     // A rejected credential is a `PaymentError`, so a refusal; anything else (an RPC failure, a bug) is logged and
     // is a defect, so a 5xx.
-    const receipt = yield* Effect.tryPromise({
-      try: () => mppx.broadcastCredential(credential, verifyOptions),
-      catch: (cause) =>
-        cause instanceof Errors.PaymentError ? Refused.make({ reason: cause.message }) : new Cause.UnknownError(cause)
-    }).pipe(
-      Effect.catchTag("UnknownError", (error) =>
-        Effect.logError("effect-monetization: payment verification failed", error.cause).pipe(
-          Effect.andThen(Effect.die(error.cause))
+    const attempt = <A>(what: string, run: () => Promise<A>) =>
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) =>
+          cause instanceof Errors.PaymentError ? Refused.make({ reason: cause.message }) : new Cause.UnknownError(cause)
+      }).pipe(
+        Effect.catchTag("UnknownError", (error) =>
+          Effect.logError(`effect-monetization: payment ${what} failed`, error.cause).pipe(
+            Effect.andThen(Effect.die(error.cause))
+          )
         )
       )
+
+    // mppx validates a credential without spending it or writing replay state, where the method can (Tempo); a method
+    // that can't (Stripe's SPT, which only charges) is checked when it settles.
+    if (validate && Array.some(matching, (method) => method.validate !== undefined)) {
+      yield* attempt("verification", () => mppx.validateCredential(credential, verifyOptions))
+    }
+
+    const settle = attempt("verification", () => mppx.broadcastCredential(credential, verifyOptions)).pipe(
+      Effect.map((receipt) => ({
+        rail: "mpp",
+        method: receipt.method,
+        reference: receipt.reference,
+        payer: payerOf(parsed.source),
+        headers: { "payment-receipt": Receipt.serialize(receipt) },
+        meta: { [Mcp.receiptMetaKey]: { ...receipt, challengeId: parsed.challenge.id } }
+      })),
+      Effect.withSpan("Mpp.settle")
     )
 
-    return Option.some({
-      rail: "mpp",
-      method: receipt.method,
-      reference: receipt.reference,
-      payer: payerOf(parsed.source),
-      headers: { "payment-receipt": Receipt.serialize(receipt) },
-      meta: { [Mcp.receiptMetaKey]: { ...receipt, challengeId: parsed.challenge.id } }
-    })
+    return Option.some<Pending>({ settle })
   })
 
-  return { name: "mpp", offer, settle } satisfies Rail
+  const verify = (price: Price, carrier: Carrier) => prepare(price, carrier, true)
+
+  const settle = (price: Price, carrier: Carrier) =>
+    Effect.flatMap(
+      prepare(price, carrier, false),
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (pending) => Effect.asSome(pending.settle)
+      })
+    )
+
+  return { name: "mpp", offer, verify, settle } satisfies Rail
 })
 
 /**

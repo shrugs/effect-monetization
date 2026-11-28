@@ -33,3 +33,17 @@ export const pay = Effect.fn("Fetch.pay")(function* (price: Price, request: Requ
     Carrier.Http({ method: request.method, url: new URL(request.url), headers: request.headers })
   )
 })
+
+/**
+ * Verifies the payment a hand-routed `Request` carries for `price` without taking it, for work that should be paid
+ * for only if it succeeds: do the work, then run the verification's `settle` and `stamp` the response with its receipt.
+ * Never settled, nothing is charged. Fails as `pay` does, and `settle` can still fail with a fresh `PaymentRequired`.
+ */
+export const verify = Effect.fn("Fetch.verify")(function* (price: Price, request: Request) {
+  const monetization = yield* Monetization
+
+  return yield* monetization.verify(
+    price,
+    Carrier.Http({ method: request.method, url: new URL(request.url), headers: request.headers })
+  )
+})

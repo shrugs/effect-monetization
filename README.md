@@ -142,6 +142,26 @@ Credentials come in `_meta["x402/payment"]` or `_meta["org.paymentauth/credentia
 
 Returning `None` from the price function charges nothing and runs the handler, so a call that shouldn't be paid for (bad arguments, something already bought) gets the handler's own answer.
 
+### Settling after the work
+
+For work that should be paid for only if it succeeds, pass `{ settleAfter: true }`. The payment is verified before the handler runs and taken only when the handler settles it:
+
+```ts
+import { Verified } from "effect-monetization"
+
+const MintPaywall = paywall(priceOfCall, { settleAfter: true })
+
+// In the handler:
+const verified = yield* Verified
+const art = yield* render // fails: answer isError without settling, and nothing is charged
+const receipt = yield* verified.settle
+return McpSchema.CallToolResult.make({ content: art, _meta: receipt.meta })
+```
+
+A handler that answers `isError` without settling charges nothing; one that answers otherwise without settling is a defect. A `settle` the rail refuses (a credential spent elsewhere meanwhile, a card declined) answers the call as unpaid, with fresh challenges.
+
+Verifying changes no payment state: x402 asks the facilitator's `/verify` and `settle` its `/settle`; MPP validates with mppx's `validateCredential`, which writes no replay marker and broadcasts nothing, and `settle` broadcasts. A method mppx can't validate without paying (Stripe's SPT) is only decoded and schema-checked before `settle`, which charges it.
+
 ## Plain Requests
 
 For a route you dispatch yourself:
@@ -156,6 +176,15 @@ const response = yield* pay(price, request).pipe(
 ```
 
 `pay` takes the payment before your work, as the other adapters do; `challenge` is the 402 for a request that didn't pay.
+
+`verify` checks the payment without taking it, for work paid for only if it succeeds:
+
+```ts
+const verified = yield* verify(price, request)
+const body = yield* work // fails: nothing is charged
+const receipt = yield* verified.settle // a refusal here is a PaymentRequired: answer its challenge
+return stamp(new Response(body), receipt)
+```
 
 ## Notes
 
