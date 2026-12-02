@@ -2,8 +2,8 @@
 
 ## x402 asks the facilitator twice per paid call
 
-`X402.settle` (src/rails/X402.ts) asks the facilitator to verify (POST `/verify`) and then, with nothing in between,
-to settle (POST `/settle`). x402 splits the two so a server can do its work between them; `pay` settles before
+For `Monetization.pay`, the x402 rail (src/rails/X402.ts) asks the facilitator to verify (POST `/verify`) and then,
+with nothing in between, to settle (POST `/settle`). x402 splits the two so a server can do its work between them; `pay` settles before
 the handler runs, so there the verify only adds a facilitator round-trip to every paid x402 call. (`verify` and
 `settleAfter` do work between them, as x402 intends.)
 

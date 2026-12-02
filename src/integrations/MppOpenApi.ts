@@ -3,7 +3,7 @@ import { HttpApi, type HttpApiGroup, OpenApi } from "effect/http-api"
 import { generate, type ServiceInfo } from "mppx/discovery"
 import { Mppx } from "mppx/server"
 
-import { Charge } from "../adapters/HttpApi.ts"
+import { Charge } from "../http-api.ts"
 import { chargeHandler } from "../rails/mppx.ts"
 
 type Operation = { "x-payment-info"?: unknown; responses?: OpenApi.OpenAPISpecResponses }

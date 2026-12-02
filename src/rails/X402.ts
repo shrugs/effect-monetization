@@ -1,7 +1,7 @@
 import { Cause, Effect, type Layer, Option, Predicate, Record, Schema, SchemaGetter, String as Str } from "effect"
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientRequest } from "effect/http"
 
-import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../Monetization.ts"
+import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../index.ts"
 import { ASSETS } from "./x402Assets.ts"
 
 /** An EVM chain a dollar price can be charged on, as CAIP-2. */
@@ -181,14 +181,10 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
         client.execute
       )
 
-      if (response.status >= 200 && response.status < 300) {
-        return yield* HttpClientResponse.schemaBodyJson(answer)(response)
-      }
-
       const body = yield* response.text
 
-      // A facilitator may turn a payment down with an error status and its usual answer as the body (Coinbase
-      // CDP's does, with 400). Any other error body is the facilitator failing.
+      // Whatever the status: a facilitator may turn a payment down with an error status and its usual answer as the
+      // body (Coinbase CDP's does, with 400). Any other body is the facilitator failing.
       return yield* Schema.decodeEffect(Schema.fromJsonString(answer))(body).pipe(
         Effect.mapError((cause) => new Cause.UnknownError({ status: response.status, body: brief(body), cause }))
       )
@@ -233,33 +229,20 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
     })
   })
 
-  /** The carrier's payment payload, or `None`. */
-  const payloadOf = Carrier.$match({
-    Http: ({ headers }) => {
-      const signature = headers.get("payment-signature")
-
-      return signature === null
-        ? Effect.succeed(Option.none<PaymentPayload>())
-        : Effect.mapBoth(Schema.decodeEffect(SignatureHeader)(signature), {
-            onSuccess: (payload): Option.Option<PaymentPayload> => Option.some(payload),
-            onFailure: () => Refused.make({ reason: "x402: the PAYMENT-SIGNATURE header is malformed." })
-          })
-    },
-    Mcp: ({ meta }) =>
-      meta[PAYMENT_META] === undefined
-        ? Effect.succeed(Option.none<PaymentPayload>())
-        : Effect.mapBoth(Schema.decodeUnknownEffect(PaymentPayload)(meta[PAYMENT_META]), {
-            onSuccess: (payload): Option.Option<PaymentPayload> => Option.some(payload),
-            onFailure: () => Refused.make({ reason: "x402: the payment payload is malformed." })
-          })
-  })
-
   /** The facilitator's `/verify`; the payment is taken only by the `/settle` of the `Pending` it answers. */
   const verify = Effect.fn("X402.verify")(function* (price: Price, carrier: Carrier) {
-    const carried = yield* payloadOf(carrier)
+    const [carried, decode, what] = Carrier.$match(carrier, {
+      Http: ({ headers }) =>
+        [headers.get("payment-signature") ?? undefined, SignatureHeader, "PAYMENT-SIGNATURE header"] as const,
+      Mcp: ({ meta }) => [meta[PAYMENT_META], PaymentPayload, "payment payload"] as const
+    })
 
-    if (Option.isNone(carried)) return Option.none<Pending>()
-    const payload = carried.value
+    if (carried === undefined) return Option.none<Pending>()
+
+    const decoded = Schema.decodeUnknownOption(decode)(carried)
+
+    if (Option.isNone(decoded)) return yield* Refused.make({ reason: `x402: the ${what} is malformed.` })
+    const payload = decoded.value
     const requirements = yield* requirementsOf(price)
 
     if (!accepts(requirements, payload.accepted)) {
@@ -301,16 +284,7 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
     return Option.some<Pending>({ settle })
   })
 
-  const settle = (price: Price, carrier: Carrier) =>
-    Effect.flatMap(
-      verify(price, carrier),
-      Option.match({
-        onNone: () => Effect.succeedNone,
-        onSome: (pending) => Effect.asSome(pending.settle)
-      })
-    )
-
-  return { name: "x402", offer, verify, settle } satisfies Rail
+  return { name: "x402", offer, verify } satisfies Rail
 })
 
 /**

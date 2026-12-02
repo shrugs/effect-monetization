@@ -1,8 +1,8 @@
 import { Array, Result } from "effect"
 import type { Mppx } from "mppx/server"
 
+import type { Price } from "../index.ts"
 import { defined } from "../internal.ts"
-import type { Price } from "../Monetization.ts"
 
 type Options = Readonly<Record<string, string | Readonly<Record<string, string>>>>
 
