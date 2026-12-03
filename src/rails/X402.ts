@@ -109,8 +109,8 @@ const SettleResponse = Schema.Struct({
   errorReason: absentOr(Schema.String),
   errorMessage: absentOr(Schema.String),
   payer: absentOr(Schema.String),
-  /** The payment's transaction hash; empty when it didn't settle. */
-  transaction: Schema.String,
+  /** The payment's transaction hash; empty, or absent (Coinbase CDP's refusals), when it didn't settle. */
+  transaction: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   network: Schema.String,
   /** What was settled, in base units, by schemes that can settle less than was authorised. */
   amount: absentOr(Schema.String),

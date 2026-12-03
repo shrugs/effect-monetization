@@ -11,5 +11,13 @@ Dropping it means asking for `/settle` alone and refusing on `!settled.success`,
 payer then comes from `settled.payer` only.
 
 It stays because nothing in the x402 spec obliges a facilitator's `/settle` to verify the payment again, and the
-refusal a payer reads comes from `/verify` (`invalidMessage`). Before removing it, confirm for each facilitator in use
-(x402.org's, Coinbase CDP's) that `/settle` rejects an invalid payment and says why.
+refusal a payer reads comes from `/verify` (`invalidMessage`).
+
+Tried against both facilitators in use (2026-12-02), with a payment from an unfunded wallet sent to `/settle` alone:
+
+- Coinbase CDP's refuses it with HTTP 400 and a body without `transaction`, which reads the same as `/verify`'s:
+  `contract call failed: unable to call contract: execution reverted`.
+- x402.org's refuses it, but says less: `transferWithAuthorization reverted. Contract Call: …`, where `/verify` gives
+  the revert's reason (`ERC20: transfer amount exceeds balance`).
+
+So dropping it costs x402.org's payers the reason they were refused.
