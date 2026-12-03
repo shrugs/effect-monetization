@@ -24,7 +24,8 @@
  *   instead of failing with an error that names it;
  * - an amount with more decimals than an asset holds is truncated (x402) or rounded (an MPP method) instead of failing;
  * - trailing zeros past the asset's decimals (`"1.5000000"`) are refused although the amount is exact;
- * - `"$5"` compiles as an amount.
+ * - `"$5"` compiles as an amount;
+ * - `Payment` added to one endpoint, not the API, doesn't charge it, or charges the API's other endpoints.
  */
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -666,6 +667,74 @@ describe("Amounts", () => {
 
     assert.strictEqual(price.amount, "$5")
   })
+})
+
+/** `Payment` on one endpoint only, as `HttpApiEndpoint.post(...).annotate(Charge, ...).middleware(Payment)`. */
+const EndpointApi = HttpApi.make("endpoint").add(
+  HttpApiGroup.make("tools")
+    .add(
+      HttpApiEndpoint.post("render", "/render", { success: Ok }).annotate(Charge, { amount: "97" }).middleware(Payment)
+    )
+    .add(HttpApiEndpoint.post("other", "/other", { success: Ok }).annotate(Charge, { amount: "97" }))
+)
+
+const endpointHandler = (ledger: Ledger) =>
+  HttpRouter.toWebHandler(
+    HttpApiBuilder.layer(EndpointApi).pipe(
+      Layer.provide(
+        HttpApiBuilder.group(EndpointApi, "tools", (handlers) =>
+          handlers
+            .handle("render", () =>
+              Effect.sync(() => {
+                ledger.events.push("handler")
+
+                return { ok: true }
+              })
+            )
+            .handle("other", () => Effect.succeed({ ok: true }))
+        )
+      ),
+      Layer.provide(Payment.layer),
+      Layer.provide(
+        Mpp.layer({
+          methods: [validatingMethod(ledger)],
+          realm: "test.local",
+          secretKey: Redacted.make(Str.repeat(32)("s"))
+        }).pipe(Layer.provideMerge(Monetization.layer))
+      ),
+      Layer.provide(PlatformServices)
+    ),
+    { disableLogger: true }
+  )
+
+describe("Payment on one endpoint", () => {
+  it.effect("charges that endpoint, and only it", () =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const ledger = makeLedger()
+
+        return { ledger, web: endpointHandler(ledger) }
+      }),
+      ({ ledger, web }) =>
+        Effect.promise(async () => {
+          const fetch = (path: string, init: RequestInit = { method: "POST" }) =>
+            web.handler(new Request(`http://test.local${path}`, init))
+
+          const unpaid = await fetch("/render")
+          const challenge = Challenge.fromResponse(unpaid)
+          const response = await paid(fetch, "/render", "good")
+          const other = await fetch("/other")
+
+          assert.strictEqual(unpaid.status, 402)
+          assert.strictEqual(challenge.request["amount"], "97000000")
+          assert.strictEqual(response.status, 200)
+          assert.isNotNull(response.headers.get("payment-receipt"))
+          assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "handler"])
+          assert.strictEqual(other.status, 200)
+        }),
+      ({ web }) => Effect.promise(() => web.dispose())
+    )
+  )
 })
 
 /** The parts of the OpenAPI document asserted on below; `fromApi`'s type has no extension keys. */
