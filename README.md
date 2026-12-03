@@ -194,6 +194,10 @@ return stamp(new Response(body), receipt)
 - `examples/server.ts` serves all three adapters over both rails on testnets, and takes Stripe SPTs when `STRIPE_SECRET_KEY` and `STRIPE_NETWORK_ID` are set.
 - `bun run e2e` pays that example for real, on Tempo's testnet and Base Sepolia, and writes each transaction to `.e2e/summary.md`. x402 is settled by x402.org's facilitator and once by Coinbase CDP's, and MPP's Stripe method is paid once in Stripe's test mode, by an SPT for a test card. It reads the x402 payer's key, a CDP API key and a Stripe test-mode secret key from 1Password (`.env.e2e`); that wallet needs Base Sepolia USDC from https://faucet.circle.com.
 
+## TODO
+
+- Usage-based pricing: charge what the work cost, up to a maximum. On x402, the `upto` scheme (x402.org's facilitator on Base Sepolia; Coinbase CDP's on Base, Polygon, Arbitrum and Solana): the challenge needs the facilitator's address from its `/supported`, `settle` takes the amount used, and the payer approves Permit2 once. On MPP, Tempo sessions (a prepaid payment channel, charged during the work), which need channel state and a settlement schedule. Stripe's method only charges a fixed amount.
+
 ## License
 
 MIT
