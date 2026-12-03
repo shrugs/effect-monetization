@@ -19,13 +19,20 @@
  * - a price with an amount for a method the rail doesn't have fails, or changes what the others are charged;
  * - `Mpp.MethodKey` accepts a key that is none of the methods', or refuses one that is;
  * - a price without per-method amounts is offered or settled differently than before;
- * - the receipt doesn't say which method paid.
+ * - the receipt doesn't say which method paid;
+ * - a malformed amount (`"1e3"`, `"-1"`, `"Infinity"`, `"1."`), the default or a method's own, is offered or charged
+ *   instead of failing with an error that names it;
+ * - an amount with more decimals than an asset holds is truncated (x402) or rounded (an MPP method) instead of failing;
+ * - trailing zeros past the asset's decimals (`"1.5000000"`) are refused although the amount is exact;
+ * - `"$5"` compiles as an amount.
  */
 import { assert, describe, it } from "@effect/vitest"
 import {
   Array as Arr,
+  Cause,
   DateTime,
   Effect,
+  Exit,
   Fiber,
   FileSystem,
   Layer,
@@ -36,14 +43,15 @@ import {
   Schema,
   String as Str
 } from "effect"
-import { Etag, HttpPlatform, HttpRouter, HttpServerResponse } from "effect/http"
+import { Etag, FetchHttpClient, HttpPlatform, HttpRouter, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Challenge, Credential, Errors, Method, Receipt, z } from "mppx"
 
 import { Charge, Payment } from "../src/http-api.ts"
-import { Carrier, Monetization, type Price } from "../src/index.ts"
+import { type Amount, Carrier, Monetization, type Price } from "../src/index.ts"
 import { MppOpenApi } from "../src/mpp-openapi.ts"
 import { Mpp } from "../src/mpp.ts"
+import { X402 } from "../src/x402.ts"
 
 /** A deterministic charge method: the credential payload is `{ token }`, and "good" is the only valid token. */
 const chargeMethod = <const Name extends string>(name: Name) =>
@@ -64,7 +72,10 @@ const chargeMethod = <const Name extends string>(name: Name) =>
         z.transform(({ amount, decimals, ...rest }) => {
           const [whole, fraction = ""] = Str.split(amount, ".")
 
-          return { ...rest, amount: BigInt(whole + Str.padEnd(decimals, "0")(fraction)).toString() }
+          return {
+            ...rest,
+            amount: BigInt(whole + Str.slice(0, decimals)(Str.padEnd(decimals, "0")(fraction))).toString()
+          }
         })
       )
     }
@@ -584,6 +595,77 @@ describe("Per-method prices", () => {
       ])
     }).pipe(Effect.provide(TwoMethods))
   )
+})
+
+/** The defect `price` fails `/order` with: a mistake in the price, not the payer's. */
+const defectOf = (price: Price) =>
+  Effect.map(Effect.exit(order(price)), (exit) => {
+    assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${price.amount} was charged or refused`)
+
+    return Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ""
+  })
+
+/** x402 alone, with USDC (6 decimals). Offering asks no facilitator. */
+const X402Only = X402.layer({
+  recipient: "0x62De3aB20Ee5Ec1c912967a99f14cC8e549dEddb",
+  network: "eip155:84532",
+  facilitator: { url: "http://facilitator.test" }
+}).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(Monetization.layer))
+
+/** The `PAYMENT-REQUIRED` header: base64 of x402's JSON challenge. */
+const X402Offer = Schema.StringFromBase64.pipe(
+  Schema.decodeTo(
+    Schema.fromJsonString(Schema.Struct({ accepts: Schema.Tuple([Schema.Struct({ amount: Schema.String })]) }))
+  )
+)
+
+describe("Amounts", () => {
+  it.effect("fails, naming it, on an amount that isn't a plain decimal, the default or a method's own", () =>
+    Effect.gen(function* () {
+      for (const amount of ["1e3", "-1", "Infinity", "1."]) {
+        // SAFETY: deliberately not checked as an `Amount`, as an amount read at runtime isn't: these probe the runtime check.
+        const malformed = amount as Amount
+        const asDefault = yield* defectOf({ amount: malformed })
+        const asMethods = yield* defectOf({ amount: "1", methods: { "card/charge": { amount: malformed } } })
+
+        assert.include(asDefault, `"${amount}"`)
+        assert.include(asMethods, `"${amount}"`)
+      }
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("fails on more decimals than an MPP method takes, and takes trailing zeros", () =>
+    Effect.gen(function* () {
+      const asDefault = yield* defectOf({ amount: "0.0000001" })
+      const asMethods = yield* defectOf({ amount: "1", methods: { "card/charge": { amount: "1.0000001" } } })
+      const challenges = yield* offered({ amount: "1.5000000" })
+
+      assert.include(asDefault, `"0.0000001"`)
+      assert.include(asMethods, "card/charge")
+      assert.deepStrictEqual(amounts(challenges), [
+        ["test", "1500000"],
+        ["card", "1500000"]
+      ])
+    }).pipe(Effect.provide(TwoMethods))
+  )
+
+  it.effect("fails on more decimals than x402's token takes, and takes trailing zeros", () =>
+    Effect.gen(function* () {
+      const defect = yield* defectOf({ amount: "0.0000001" })
+      const required = yield* Effect.flip(order({ amount: "1.5000000" }))
+      const offer = yield* Schema.decodeUnknownEffect(X402Offer)(required.headers["payment-required"])
+
+      assert.include(defect, `"0.0000001"`)
+      assert.strictEqual(offer.accepts[0].amount, "1500000")
+    }).pipe(Effect.provide(X402Only))
+  )
+
+  it("doesn't compile an amount that isn't a number", () => {
+    // @ts-expect-error: "$5" isn't a number.
+    const price: Price = { amount: "$5" }
+
+    assert.strictEqual(price.amount, "$5")
+  })
 })
 
 /** The parts of the OpenAPI document asserted on below; `fromApi`'s type has no extension keys. */

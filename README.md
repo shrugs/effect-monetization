@@ -41,6 +41,8 @@ A price is in US dollars, and each rail charges it in its own dollar stablecoin:
 const price: Price = { amount: "0.002", description: "One render", externalId: "order_1", expires, meta }
 ```
 
+An amount is a decimal string (`Amount`), so it converts exactly to each asset's base units. One that isn't a plain decimal (`"1e3"`), or has more decimals than an asset holds (6 for USDC, 2 for a card), fails as a defect instead of being rounded.
+
 MPP binds `externalId`, `expires` and `meta` into its challenge. x402 has nowhere to put them, so it charges the amount only.
 
 An MPP method that costs more to settle can have its own amount (and description), keyed by mppx's `"<name>/<intent>"`. Here a card pays $51.45, and a Tempo wallet or x402 pays $49.95:

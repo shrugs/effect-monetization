@@ -1,9 +1,9 @@
-import { Array, Cause, Config, Effect, type Layer, Option, Redacted, String as Str } from "effect"
+import { Array, Cause, Config, Effect, type Layer, Option, Redacted, Schema, String as Str } from "effect"
 import { Challenge, Credential, Errors, Mcp, Receipt } from "mppx"
 import { Mppx, type Transport } from "mppx/server"
 
 import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../index.ts"
-import { defined } from "../internal.ts"
+import { decimalsOf, defined } from "../internal.ts"
 import { chargeHandler, chargeRequest } from "./mppx.ts"
 
 /** `Mppx.create` options; the secret key comes as a `Redacted` or a `Config` of one. */
@@ -40,6 +40,27 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
   const methods = options.methods.flat()
   const credentialHeader = options.requiresAuth === true ? "payment-authorization" : "authorization"
 
+  /** Dies on an amount a charge method can't take exactly: more decimals than its currency has. mppx would round it. */
+  const exact = (price: Price) => {
+    const charged = Array.flatMap(methods, (method) => {
+      const key = `${method.name}/${method.intent}`
+      const decimals = Schema.decodeUnknownOption(Schema.Int)(method.defaults?.decimals)
+
+      return method.intent === "charge" && Option.isSome(decimals)
+        ? [{ key, decimals: decimals.value, amount: chargeRequest(price, key)["amount"] ?? price.amount }]
+        : []
+    })
+
+    return Option.match(
+      Array.findFirst(charged, ({ amount, decimals }) => (decimalsOf(amount) ?? 0) > decimals),
+      {
+        onNone: () => Effect.void,
+        onSome: ({ key, amount, decimals }) =>
+          Effect.die(new Error(`mpp: "${amount}" has more decimals than ${key}'s currency, which has ${decimals}`))
+      }
+    )
+  }
+
   /** The request mppx binds a challenge to. An MCP tool call is bound as a POST to the tool on the server's host. */
   const route = Carrier.$match({
     Http: ({ method, url, headers }) => ({ method, url, headers, scope: `${method} ${url.pathname}` }),
@@ -52,6 +73,7 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
   })
 
   const offer = Effect.fnUntraced(function* (price: Price, carrier: Carrier) {
+    yield* exact(price)
     const { method, url, scope } = route(carrier)
 
     // Without its undefined fields: mppx reads a present `expires` as the offer's, even when it is undefined.
@@ -108,6 +130,7 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     )
 
   const verify = Effect.fn("Mpp.verify")(function* (price: Price, carrier: Carrier, settling: boolean) {
+    yield* exact(price)
     const serialized = yield* credentialOf(carrier)
 
     if (Option.isNone(serialized)) return Option.none<Pending>()

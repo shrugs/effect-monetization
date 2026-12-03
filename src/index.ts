@@ -1,5 +1,7 @@
 import { Array, Context, Data, Effect, Layer, Option, Order, Record, Schema, Struct } from "effect"
 
+import { decimalsOf } from "./internal.ts"
+
 export type JsonObject = Schema.JsonObject
 
 const JsonObjectText = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
@@ -10,9 +12,15 @@ const UnknownText = Schema.fromJsonString(Schema.Unknown)
 const plain = <A>(value: A): Effect.Effect<JsonObject> =>
   Schema.encodeEffect(UnknownText)(value).pipe(Effect.flatMap(Schema.decodeEffect(JsonObjectText)), Effect.orDie)
 
+/**
+ * A dollar amount, as a decimal string: `"97"`, `"0.001"`. A string, so an amount converts exactly to each asset's base
+ * units; one with more decimals than an asset holds (6 for USDC, 2 for a card) fails instead of being rounded.
+ */
+export type Amount = `${number}`
+
 /** What a call costs, in US dollars (`amount: "0.002"`). Each rail charges it in its own dollar stablecoin. */
 export interface Price<Key extends string = string> {
-  readonly amount: string
+  readonly amount: Amount
   readonly description?: string | undefined
   /**
    * MPP payment methods charged their own amount, by mppx's `"<name>/<intent>"` (`{ "stripe/charge": { amount:
@@ -20,7 +28,7 @@ export interface Price<Key extends string = string> {
    * `Key` (`Mpp.MethodKey`) is what catches a misspelt one.
    */
   readonly methods?:
-    Readonly<Partial<Record<Key, { readonly amount: string; readonly description?: string | undefined }>>> | undefined
+    Readonly<Partial<Record<Key, { readonly amount: Amount; readonly description?: string | undefined }>>> | undefined
   /** The merchant's id for what is bought (an order, a quote), bound into the payment where the rail can. */
   readonly externalId?: string | undefined
   /** ISO 8601 time after which the offer is no longer honoured, where the rail can bind one. */
@@ -121,6 +129,23 @@ export interface Verification {
 /** The verified, unsettled payment of a call charged with `settleAfter`, for its handler to settle once its work succeeds. */
 export class Verified extends Context.Service<Verified, Verification>()("effect-monetization/Verified") {}
 
+/** Dies on an amount of `price` that isn't a plain decimal (`"1e3"`, `"-1"`): a mistake in the price, not the payer's. */
+const validated = (price: Price) => {
+  const amounts = Array.prepend(
+    Array.flatMap(Record.values(price.methods ?? {}), (own) => (own === undefined ? [] : [own.amount])),
+    price.amount
+  )
+
+  return Option.match(
+    Array.findFirst(amounts, (amount) => decimalsOf(amount) === undefined),
+    {
+      onNone: () => Effect.void,
+      onSome: (amount) =>
+        Effect.die(new Error(`effect-monetization: "${amount}" isn't a dollar amount, such as "97" or "0.001"`))
+    }
+  )
+}
+
 const byName = Order.mapInput(Order.String, (rail: Rail) => rail.name)
 
 /** The rails' records as one. A key two rails set is an error, logged; the later rail's value is kept. */
@@ -184,9 +209,14 @@ const make = Effect.sync(() => {
       Effect.sync(() => {
         rails = Array.sort(Array.append(rails, rail), byName)
       }),
-    verify: Effect.fn("Monetization.verify")((price: Price, carrier: Carrier) => verified(price, carrier, false)),
+    verify: Effect.fn("Monetization.verify")((price: Price, carrier: Carrier) =>
+      Effect.andThen(validated(price), verified(price, carrier, false))
+    ),
     pay: Effect.fn("Monetization.pay")((price: Price, carrier: Carrier) =>
-      Effect.flatMap(verified(price, carrier, true), (verification) => verification.settle)
+      validated(price).pipe(
+        Effect.andThen(verified(price, carrier, true)),
+        Effect.flatMap((verification) => verification.settle)
+      )
     )
   }
 })

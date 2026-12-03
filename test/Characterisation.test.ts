@@ -164,7 +164,10 @@ const chargeMethod = <const Name extends string>(name: Name) =>
         z.transform(({ amount, decimals, ...rest }) => {
           const [whole, fraction = ""] = Str.split(amount, ".")
 
-          return { ...rest, amount: BigInt(whole + Str.padEnd(decimals, "0")(fraction)).toString() }
+          return {
+            ...rest,
+            amount: BigInt(whole + Str.slice(0, decimals)(Str.padEnd(decimals, "0")(fraction))).toString()
+          }
         })
       )
     }
@@ -424,7 +427,8 @@ scenario("fetch: unpaid, per-method prices", () =>
 )
 
 for (const amount of ["1", "0.0000019", "007.5", "abc", "-1", "1."]) {
-  scenario(`fetch: unpaid at amount ${amount}`, () => viaFetch({ amount }))
+  // SAFETY: deliberately not checked as an `Amount`, as an amount read at runtime isn't: these probe the runtime check.
+  scenario(`fetch: unpaid at amount ${amount}`, () => viaFetch({ amount } as Price))
 }
 
 scenario("fetch: mpp paid", async () => viaFetch(price, { authorization: authorization(await challenges(), "test") }))

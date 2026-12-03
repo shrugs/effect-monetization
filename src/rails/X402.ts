@@ -2,6 +2,7 @@ import { Cause, Effect, type Layer, Option, Predicate, Record, Schema, SchemaGet
 import { HttpClient, HttpClientRequest } from "effect/http"
 
 import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../index.ts"
+import { decimalsOf } from "../internal.ts"
 import { ASSETS } from "./x402Assets.ts"
 
 /** An EVM chain a dollar price can be charged on, as CAIP-2. */
@@ -133,7 +134,14 @@ const ResponseHeader = header(SettleResponse)
  * token's precision are dropped. An amount that isn't a plain decimal is the merchant's mistake, and a defect.
  */
 const baseUnits = (amount: string, decimals: number) => {
-  if (!/^\d+(\.\d+)?$/.test(amount)) return Effect.die(new Error(`x402: "${amount}" isn't a dollar amount`))
+  const places = decimalsOf(amount)
+
+  if (places === undefined) return Effect.die(new Error(`x402: "${amount}" isn't a dollar amount`))
+
+  if (places > decimals) {
+    return Effect.die(new Error(`x402: "${amount}" has more decimals than the network's token, which has ${decimals}`))
+  }
+
   const [whole, fraction = ""] = Str.split(amount, ".")
   const digits = whole + Str.slice(0, decimals)(Str.padEnd(decimals, "0")(fraction))
 

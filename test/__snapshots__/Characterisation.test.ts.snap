@@ -824,7 +824,7 @@ exports[`fetch: unpaid at amount -1 1`] = `
   "events": [],
   "logs": [],
   "result": {
-    "defect": "Error: x402: "-1" isn't a dollar amount",
+    "defect": "Error: effect-monetization: "-1" isn't a dollar amount, such as "97" or "0.001"",
   },
 }
 `;
@@ -835,45 +835,7 @@ exports[`fetch: unpaid at amount 0.0000019 1`] = `
   "events": [],
   "logs": [],
   "result": {
-    "success": {
-      "receipt": null,
-      "refusedBy": null,
-      "response": {
-        "body": {
-          "data": {
-            "accepts": [
-              {
-                "amount": "1",
-                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-                "extra": {
-                  "name": "USDC",
-                  "version": "2",
-                },
-                "maxTimeoutSeconds": 300,
-                "network": "eip155:84532",
-                "payTo": "0x62De3aB20Ee5Ec1c912967a99f14cC8e549dEddb",
-                "scheme": "exact",
-              },
-            ],
-            "challenges": [
-              "Payment id="xYx9X4E8OndH1egAfYsphof3J1LsdL6jgsMhYzH2-gc", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxOSIsImN1cnJlbmN5IjoidXNkIiwicmVjaXBpZW50IjoiYWNjdF8xIn0", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
-            ],
-            "error": "Payment required",
-            "resource": ‹x402 resource›,
-            "x402Version": 2,
-          },
-          "message": "Payment required",
-          "refusedBy": null,
-        },
-        "headers": {
-          "cache-control": "no-store",
-          "content-type": "application/json",
-          "payment-required": "‹the body's data, less its challenges›",
-          "www-authenticate": "‹the body's challenges›",
-        },
-        "status": 402,
-      },
-    },
+    "defect": "Error: mpp: "0.0000019" has more decimals than test/charge's currency, which has 6",
   },
 }
 `;
@@ -984,7 +946,7 @@ exports[`fetch: unpaid at amount 1. 1`] = `
   "events": [],
   "logs": [],
   "result": {
-    "defect": "Error: x402: "1." isn't a dollar amount",
+    "defect": "Error: effect-monetization: "1." isn't a dollar amount, such as "97" or "0.001"",
   },
 }
 `;
@@ -995,7 +957,7 @@ exports[`fetch: unpaid at amount abc 1`] = `
   "events": [],
   "logs": [],
   "result": {
-    "defect": "SyntaxError: Cannot convert abc000000 to a BigInt",
+    "defect": "Error: effect-monetization: "abc" isn't a dollar amount, such as "97" or "0.001"",
   },
 }
 `;
