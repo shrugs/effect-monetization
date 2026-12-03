@@ -189,7 +189,7 @@ return stamp(new Response(body), receipt)
 ## Notes
 
 - Runs on Workers, Bun and Node. mppx's server imports `node:util`, so Cloudflare Workers need the `nodejs_compat` flag.
-- `examples/server.ts` serves all three adapters over both rails on testnets.
+- `examples/server.ts` serves all three adapters over both rails on testnets, and takes Stripe SPTs when `STRIPE_SECRET_KEY` and `STRIPE_NETWORK_ID` are set.
 - `bun run e2e` pays that example for real, on Tempo's testnet and Base Sepolia, and writes each transaction to `.e2e/summary.md`. x402 is settled by x402.org's facilitator and once by Coinbase CDP's, and MPP's Stripe method is paid once in Stripe's test mode, by an SPT for a test card. It reads the x402 payer's key, a CDP API key and a Stripe test-mode secret key from 1Password (`.env.e2e`); that wallet needs Base Sepolia USDC from https://faucet.circle.com.
 
 ## License
