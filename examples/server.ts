@@ -24,13 +24,14 @@ const RECIPIENT = "0x62De3aB20Ee5Ec1c912967a99f14cC8e549dEddb"
 
 const methods = (recipient: `0x${string}`) => [tempo.charge({ testnet: true, recipient, store: Store.memory() })]
 
+/** x402.org's facilitator, which settles testnet payments for anyone. */
+const X402_ORG: X402.Facilitator = { url: "https://x402.org/facilitator" }
+
 /** The one configuration step: a layer per rail the app accepts. Leave one out and the app doesn't offer it. */
-const payments = (recipient: `0x${string}`) =>
+const payments = (recipient: `0x${string}`, facilitator: X402.Facilitator) =>
   Layer.mergeAll(
     Mpp.layer({ methods: methods(recipient), secretKey: Config.Redacted("MPP_SECRET_KEY") }),
-    X402.layer({ recipient, network: "eip155:84532", facilitator: { url: "https://x402.org/facilitator" } }).pipe(
-      Layer.provide(FetchHttpClient.layer)
-    )
+    X402.layer({ recipient, network: "eip155:84532", facilitator }).pipe(Layer.provide(FetchHttpClient.layer))
   ).pipe(Layer.provideMerge(Monetization.layer))
 
 // ── HttpApi ───────────────────────────────────────────────────────────────────
@@ -148,9 +149,9 @@ const McpRoutes = OrderTool.pipe(
   )
 )
 
-/** The app as a web handler, paid to `recipient`. */
-export const serve = (recipient: `0x${string}`) => {
-  const Payments = payments(recipient)
+/** The app as a web handler, paid to `recipient`; `facilitator` settles its x402 payments. */
+export const serve = (recipient: `0x${string}`, facilitator: X402.Facilitator = X402_ORG) => {
+  const Payments = payments(recipient, facilitator)
 
   return HttpRouter.toWebHandler(
     // A route's handler reads its services per request, so the hand-routed one is given `Monetization` there too.

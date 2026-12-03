@@ -1,14 +1,14 @@
 // Pays the example app (examples/server.ts) for real, on testnets: every adapter (HttpApi, a hand-routed Request,
 // an MCP tool) over each rail (MPP on Tempo's testnet, x402 with USDC on Base Sepolia), and
-// checks each payment's transaction on its chain. x402 is settled by x402.org's facilitator, and once more by
+// checks each payment's transaction on its chain. Every x402 test runs once per facilitator: x402.org's, and
 // Coinbase CDP's, which needs a CDP API key (`COINBASE_API_KEY_ID`, `COINBASE_API_KEY_SECRET`). MPP's Stripe method is
 // paid once in Stripe's test mode, by a Shared Payment Token (SPT) for a test card, minted with a test-mode secret key
 // (`STRIPE_SECRET_KEY`) of an account with SPT preview access. Run: `bun run e2e`.
 //
 // MPP is paid by a fresh account funded from Tempo's faucet. x402 is paid by the wallet whose key is in 1Password
 // (`X402_PAYER_KEY`, .env.e2e); it needs Base Sepolia USDC (https://faucet.circle.com) and pays itself, so its
-// balance lasts. Coinbase CDP's facilitator refuses a payment to its own payer, so the one it settles ($0.001 a run)
-// goes to a second testnet wallet (`X402_RECIPIENT_KEY`), which can send it back.
+// balance lasts. Coinbase CDP's facilitator refuses a payment to its own payer, so the ones it settles ($0.004 a run)
+// go to a second testnet wallet (`X402_RECIPIENT_KEY`), which can send them back.
 //
 // Artifacts in .e2e/: summary.md (each payment's transaction) and results.json (vitest's report).
 import { mkdir, writeFile } from "node:fs/promises"
@@ -19,7 +19,6 @@ import type { PaymentPayload } from "@x402/core/types"
 import { toClientEvmSigner } from "@x402/evm"
 import { ExactEvmScheme } from "@x402/evm/exact/client"
 import { Config, Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect"
-import { FetchHttpClient } from "effect/http"
 import { Challenge, Credential, Mcp, Receipt } from "mppx"
 import { Mppx, stripe as stripePayer, tempo } from "mppx/client"
 import { Store, stripe, tempo as tempoMethod } from "mppx/server"
@@ -40,8 +39,8 @@ const BASE = "http://localhost"
 
 const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
 
-/** Five x402 payments of $0.001. */
-const NEEDED = 5_000n
+/** Eight x402 payments of $0.001: four per facilitator. */
+const NEEDED = 8_000n
 
 const key = process.env.X402_PAYER_KEY
 
@@ -73,28 +72,26 @@ const x402Recipient = privateKeyToAccount(recipientKey)
 
 const mppPayer = privateKeyToAccount(generatePrivateKey())
 
-const { handler, dispose } = serve(x402Payer.address)
-
 /** The app, called as `fetch` would call it. */
-const app = (input: string | URL | Request, init?: RequestInit) => handler(new Request(input, init))
+type App = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
-/** x402 alone, settled by Coinbase CDP's facilitator. CDP refuses a payment to its own payer, so this one has another recipient. */
-const cdp = ManagedRuntime.make(
-  X402.layer({
-    recipient: x402Recipient.address,
-    network: "eip155:84532",
-    facilitator: cdpFacilitator({ id: cdpKey.id, secret: Redacted.make(cdpKey.secret) })
-  }).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(Monetization.layer))
+const served = serve(x402Payer.address)
+
+const app: App = (input, init) => served.handler(new Request(input, init))
+
+/** The same app with x402 settled by Coinbase CDP's facilitator, which refuses a payment to its own payer: this one has another recipient. */
+const servedByCdp = serve(
+  x402Recipient.address,
+  cdpFacilitator({ id: cdpKey.id, secret: Redacted.make(cdpKey.secret) })
 )
 
-/** A hand-routed Request paid through `cdp`. */
-const cdpApp = (init?: RequestInit) =>
-  cdp.runPromise(
-    pay({ amount: "0.001", description: "Settled by CDP" }, new Request(`${BASE}/cdp`, init)).pipe(
-      Effect.map((receipt) => stamp(Response.json({ payment: receipt.reference }), receipt)),
-      Effect.catchTag("PaymentRequired", (error) => Effect.succeed(challenge(error)))
-    )
-  )
+const cdpApp: App = (input, init) => servedByCdp.handler(new Request(input, init))
+
+/** Whoever settles x402, with the app they settle for. */
+const facilitators = [
+  { facilitator: "x402.org", settledBy: app },
+  { facilitator: "Coinbase CDP", settledBy: cdpApp }
+]
 
 // ── Stripe ────────────────────────────────────────────────────────────────────
 
@@ -250,8 +247,8 @@ interface CallMeta {
   readonly [X402.PAYMENT_META]?: PaymentPayload
 }
 
-const callTool = async (id: string | undefined, meta: CallMeta = {}) => {
-  const response = await app(`${BASE}/mcp`, {
+const callTool = async (id: string | undefined, meta: CallMeta = {}, called: App = app) => {
+  const response = await called(`${BASE}/mcp`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -283,8 +280,8 @@ const callTool = async (id: string | undefined, meta: CallMeta = {}) => {
 }
 
 /** The -32042 an unpaid `order` call fails with: its x402 half parsed, its MPP challenges as sent. */
-const mcpChallenge = async (id: string) => {
-  const { raw, message } = await callTool(id)
+const mcpChallenge = async (id: string, called: App = app) => {
+  const { raw, message } = await callTool(id, {}, called)
 
   expect(message.error?.code).toBe(-32042)
 
@@ -306,8 +303,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await dispose()
-  await cdp.dispose()
+  await served.dispose()
+  await servedByCdp.dispose()
   await spt.dispose()
 
   await writeFile(
@@ -356,11 +353,13 @@ describe("the example app", () => {
   })
 })
 
-describe.each([
+const routes = [
   { route: "HttpApi endpoint", path: "/fortune", method: "GET" },
   { route: "HttpApi endpoint that reads its payment", path: "/oracle", method: "POST" },
   { route: "hand-routed Request", path: `/orders/e2e-${Date.now()}`, method: "POST" }
-])("$route", ({ route, path, method }) => {
+]
+
+describe.each(routes)("$route", ({ route, path, method }) => {
   const url = `${BASE}${path}`
 
   it("is paid over MPP", async () => {
@@ -369,26 +368,12 @@ describe.each([
     expect(response.status, await response.clone().text()).toBe(200)
     await onTempo(route, Receipt.fromResponse(response).reference)
   })
-
-  it("is paid over x402", async () => {
-    const unpaid = await app(url, { method })
-
-    expect(unpaid.status).toBe(402)
-    const required = decodePaymentRequiredHeader(unpaid.headers.get("payment-required") ?? "")
-    const payload = await x402.createPaymentPayload(required)
-    const response = await app(url, { method, headers: { "payment-signature": encodePaymentSignatureHeader(payload) } })
-
-    expect(response.status, await response.clone().text()).toBe(200)
-    const settled = decodePaymentResponseHeader(response.headers.get("payment-response") ?? "")
-
-    expect(settled.success).toBe(true)
-    await onBase(route, settled.transaction)
-  })
 })
 
-describe("hand-routed Request settled by Coinbase CDP's facilitator", () => {
-  const signatureFor = async (payer: ReturnType<typeof x402From>) => {
-    const unpaid = await cdpApp()
+describe.each(facilitators)("x402, settled by $facilitator's facilitator", ({ facilitator, settledBy }) => {
+  /** The `PAYMENT-SIGNATURE` with which `payer` pays what an unpaid request to `url` is asked. */
+  const signatureFor = async (payer: ReturnType<typeof x402From>, url: string, method: string) => {
+    const unpaid = await settledBy(url, { method })
 
     expect(unpaid.status).toBe(402)
     const required = decodePaymentRequiredHeader(unpaid.headers.get("payment-required") ?? "")
@@ -396,25 +381,58 @@ describe("hand-routed Request settled by Coinbase CDP's facilitator", () => {
     return encodePaymentSignatureHeader(await payer.createPaymentPayload(required))
   }
 
-  it("is paid over x402", async () => {
-    const response = await cdpApp({ headers: { "payment-signature": await signatureFor(x402) } })
+  it.each(routes)("pays a $route", async ({ route, path, method }) => {
+    const url = `${BASE}${path}`
+    const signature = await signatureFor(x402, url, method)
+    const response = await settledBy(url, { method, headers: { "payment-signature": signature } })
 
     expect(response.status, await response.clone().text()).toBe(200)
     const settled = decodePaymentResponseHeader(response.headers.get("payment-response") ?? "")
 
     expect(settled.success).toBe(true)
-    await onBase("hand-routed Request, settled by Coinbase CDP", settled.transaction)
+    await onBase(`${route}, settled by ${facilitator}`, settled.transaction)
   })
 
-  it("refuses a payment from an unfunded wallet with the reason and a fresh challenge", async () => {
+  it("refuses a hand-routed Request paid from an unfunded wallet, with the reason and a fresh challenge", async () => {
+    const url = `${BASE}/orders/e2e-broke`
     const broke = x402From(privateKeyToAccount(generatePrivateKey()))
-    const response = await cdpApp({ headers: { "payment-signature": await signatureFor(broke) } })
+    const signature = await signatureFor(broke, url, "POST")
+    const response = await settledBy(url, { method: "POST", headers: { "payment-signature": signature } })
 
     expect(response.status, await response.clone().text()).toBe(402)
     const refusal = decodePaymentRequiredHeader(response.headers.get("payment-required") ?? "")
 
     expect(refusal.error).toMatch(/^x402: /)
     expect(refusal.accepts.length).toBeGreaterThan(0)
+  })
+
+  it("pays an MCP tool", async () => {
+    const { required } = await mcpChallenge("mcp-x402", settledBy)
+    const payload = await x402.createPaymentPayload(required)
+    const { raw, message } = await callTool("mcp-x402", { [X402.PAYMENT_META]: payload }, settledBy)
+    const transaction = message.result?._meta?.[X402.RESPONSE_META]?.transaction ?? ""
+
+    expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
+    expect(message.result?.structuredContent).toMatchObject({ rail: "x402", payment: transaction })
+    await onBase(`MCP tool, settled by ${facilitator}`, transaction)
+  })
+
+  it("refuses an MCP tool call paid from an unfunded wallet as x402's isError result, with the reason and a fresh challenge", async () => {
+    const { required } = await mcpChallenge("mcp-broke", settledBy)
+    const broke = x402From(privateKeyToAccount(generatePrivateKey()))
+    const payload = await broke.createPaymentPayload(required)
+    const { raw, message } = await callTool("mcp-broke", { [X402.PAYMENT_META]: payload }, settledBy)
+
+    expect(message.result?.isError, JSON.stringify(raw)).toBe(true)
+
+    // x402's own parser for a PaymentRequired, which reads it as the PAYMENT-REQUIRED header carries it: base64 JSON.
+    const refusal = decodePaymentRequiredHeader(
+      Buffer.from(JSON.stringify(message.result?.structuredContent)).toString("base64")
+    )
+
+    expect(refusal.error).toMatch(/^x402: /)
+    expect(refusal.accepts.length).toBeGreaterThan(0)
+    expect(JSON.parse(message.result?.content[0]?.text ?? "null")).toEqual(message.result?.structuredContent)
   })
 })
 
@@ -476,37 +494,6 @@ describe("MCP tool", () => {
     expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
     expect(message.result?.structuredContent).toMatchObject({ rail: "mpp", payment: reference })
     await onTempo(route, reference)
-  })
-
-  it("is paid over x402", async () => {
-    const { required } = await mcpChallenge("mcp-x402")
-    const payload = await x402.createPaymentPayload(required)
-    const { raw, message } = await callTool("mcp-x402", { [X402.PAYMENT_META]: payload })
-    const transaction = message.result?._meta?.[X402.RESPONSE_META]?.transaction ?? ""
-
-    expect(message.result?.isError, JSON.stringify(raw)).not.toBe(true)
-    expect(message.result?.structuredContent).toMatchObject({ rail: "x402", payment: transaction })
-    await onBase(route, transaction)
-  })
-
-  it("refuses a payment from an unfunded wallet as x402's isError result, with the reason and a fresh challenge", async () => {
-    const { required } = await mcpChallenge("mcp-broke")
-    const broke = x402From(privateKeyToAccount(generatePrivateKey()))
-
-    const { raw, message } = await callTool("mcp-broke", {
-      [X402.PAYMENT_META]: await broke.createPaymentPayload(required)
-    })
-
-    expect(message.result?.isError, JSON.stringify(raw)).toBe(true)
-
-    // x402's own parser for a PaymentRequired, which reads it as the PAYMENT-REQUIRED header carries it: base64 JSON.
-    const refusal = decodePaymentRequiredHeader(
-      Buffer.from(JSON.stringify(message.result?.structuredContent)).toString("base64")
-    )
-
-    expect(refusal.error).toMatch(/^x402: /)
-    expect(refusal.accepts.length).toBeGreaterThan(0)
-    expect(JSON.parse(message.result?.content[0]?.text ?? "null")).toEqual(message.result?.structuredContent)
   })
 
   it("doesn't charge a call its price function doesn't price", async () => {
