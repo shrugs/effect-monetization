@@ -74,8 +74,6 @@ export default defineConfig({
         // Tests drive the server through its web `fetch` handler (Request in, Promise<Response> out) and implement
         // mppx methods, whose callbacks must return promises.
         "effecttsgo/async-function": "off",
-        // A codec that fails in a test's own promise code fails the test, which is what is wanted there.
-        "effecttsgo/schema-sync": "off",
         // Each test is an application entry point, so it provides its layers itself.
         "effecttsgo/strict-effect-provide": "off"
       }

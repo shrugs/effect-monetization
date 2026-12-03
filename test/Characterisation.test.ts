@@ -16,6 +16,7 @@ import {
   Context,
   DateTime,
   Effect,
+  Equal,
   Exit,
   FileSystem,
   Layer,
@@ -33,7 +34,7 @@ import { McpProtocol, McpSchema, McpServer } from "effect/ai"
 import { Etag, FetchHttpClient, HttpPlatform, HttpRouter, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Challenge, Credential, Errors, Mcp as MppMcp, Method, Receipt, z } from "mppx"
-import { afterAll, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, expect, it, vi } from "vitest"
 
 import { challenge, pay, stamp, verify } from "../src/fetch.ts"
 import { Charge, Payment } from "../src/http-api.ts"
@@ -57,37 +58,54 @@ type Json = Schema.Json
 
 const JsonText = Schema.fromJsonString(Schema.Json)
 
+const UnknownText = Schema.fromJsonString(Schema.Unknown)
+
 /** How x402's HTTP headers carry a value: its JSON, base64-encoded. */
 const Base64Json = Schema.StringFromBase64.pipe(Schema.decodeTo(JsonText))
 
-const toJson = Schema.encodeSync(JsonText)
+// The codecs run as effects from this file's promise code: a value one can't read rejects, failing the scenario.
 
-const toHeader = Schema.encodeSync(Base64Json)
+const toJson = (value: Json) => Effect.runPromise(Schema.encodeEffect(JsonText)(value))
+
+const fromJson = (text: string) => Effect.runPromise(Schema.decodeEffect(JsonText)(text))
+
+const toHeader = (value: Json) => Effect.runPromise(Schema.encodeEffect(Base64Json)(value))
+
+const fromHeader = (header: string | null) => Effect.runPromise(Schema.decodeEffect(Base64Json)(header ?? ""))
 
 /** The first way to pay an x402 challenge offers. */
 const X402Required = Schema.Struct({ accepts: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.Json)) })
 
-const acceptedOf = (required: Json) => Schema.decodeUnknownSync(X402Required)(required).accepts[0]
+const acceptedOf = (required: Json) =>
+  Effect.runPromise(Effect.map(Schema.decodeUnknownEffect(X402Required)(required), ({ accepts }) => accepts[0]))
 
 // ── fakes ─────────────────────────────────────────────────────────────────────
 
-/** A facilitator's answer: a status and a body. */
-interface Answer {
-  readonly status: number
-  readonly body: string
-}
+/** A facilitator's answer, made anew each time it is given. */
+type Answer = () => Response
 
-const said = (status: number, value: Json): Answer => ({ status, body: toJson(value) })
+const said =
+  (status: number, value: Json): Answer =>
+  () =>
+    Response.json(value, { status })
+
+/** An answer that isn't JSON. */
+const garbled =
+  (status: number, body: string): Answer =>
+  () =>
+    new Response(body, { status })
 
 const TX = "0x8e61f19d451b99adbb05deaf8536c674e3a01da170b76fceadf10101c6a3ee75"
 
 const PAYER = "0xA91Cb5367DD45d8DE8957a3564E94f00C6C9c32B"
 
-const NOT_FOUND: Answer = { status: 404, body: "" }
+const NOT_FOUND = garbled(404, "")
 
 const VALID = said(200, { isValid: true, payer: PAYER })
 
-const SETTLED = said(200, { success: true, transaction: TX, network: "eip155:84532", payer: PAYER })
+const SETTLEMENT = { success: true, transaction: TX, network: "eip155:84532", payer: PAYER }
+
+const SETTLED = said(200, SETTLEMENT)
 
 /** What a scenario sets up, and what it then saw. */
 const world = {
@@ -120,13 +138,13 @@ const facilitator = async (input: RequestInfo | URL, init?: RequestInit) => {
   world.calls.push({
     url: request.url,
     authorization: request.headers.get("authorization"),
-    body: Schema.decodeSync(JsonText)(await request.text())
+    body: await fromJson(await request.text())
   })
 
   const queued = operation === "verify" ? world.verify.shift() : world.settle.shift()
-  const { status, body } = queued ?? { verify: VALID, settle: SETTLED }[operation] ?? NOT_FOUND
+  const answer = queued ?? { verify: VALID, settle: SETTLED }[operation] ?? NOT_FOUND
 
-  return new Response(body, { status })
+  return answer()
 }
 
 const chargeMethod = <const Name extends string>(name: Name) =>
@@ -223,16 +241,52 @@ const BothRails = opened(Layer.mergeAll(mppRail(false), X402Rail))
 
 // ── describing what happened ──────────────────────────────────────────────────
 
-const describeResponse = async (response: Response) => {
-  const body = await response.text()
+/** A 402's body, as far as its headers repeat it. */
+const Challenged = Schema.Struct({ data: Schema.Record(Schema.String, Schema.Json) })
 
-  return {
-    status: response.status,
-    headers: Record.map(Record.fromEntries(Arr.fromIterable(response.headers)), (value, name): Json =>
-      name === "payment-required" || name === "payment-response" ? Schema.decodeSync(Base64Json)(value) : value
-    ),
-    body: Option.getOrElse(Schema.decodeOption(JsonText)(body), (): Json => body)
+const Challenges = Schema.Array(Schema.String)
+
+/**
+ * A header as a snapshot records it. A 402 says its challenges again in its headers, so a header that agrees with
+ * `data`, the body's, is recorded as a note that it does, and one that doesn't in full.
+ */
+const describeHeader = async (
+  name: string,
+  value: string,
+  data: Option.Option<Readonly<Record<string, Json>>>
+): Promise<Json> => {
+  if (name === "payment-response") return fromHeader(value)
+
+  if (name === "payment-required") {
+    const decoded = await fromHeader(value)
+    const same = Option.exists(data, (said) => Equal.equals(decoded, Record.remove(said, "challenges")))
+
+    return same ? "‹the body's data, less its challenges›" : decoded
   }
+
+  const same =
+    name === "www-authenticate" &&
+    Option.exists(
+      Option.flatMap(data, (said) => Schema.decodeUnknownOption(Challenges)(said["challenges"])),
+      (challenges) => Arr.join(challenges, ", ") === value
+    )
+
+  return same ? "‹the body's challenges›" : value
+}
+
+const describeResponse = async (response: Response) => {
+  const text = await response.text()
+  const body = Option.getOrElse(Schema.decodeOption(JsonText)(text), (): Json => text)
+  const data = Option.map(Schema.decodeUnknownOption(Challenged)(body), (challenged) => challenged.data)
+
+  const headers = await Promise.all(
+    Arr.map(Arr.fromIterable(response.headers), async ([name, value]): Promise<[string, Json]> => [
+      name,
+      await describeHeader(name, value, data)
+    ])
+  )
+
+  return { status: response.status, headers: Record.fromEntries(headers), body }
 }
 
 /** How an effect ended: its value, the `PaymentRequired` it failed with, or the defect it died with. */
@@ -259,6 +313,25 @@ const scenario = <A>(name: string, run: () => Promise<A>) =>
 
     expect({ result, events: world.events, calls: world.calls, logs: world.logs }).toMatchSnapshot()
   })
+
+/**
+ * The values most scenarios repeat (the challenges at the usual price, what the facilitator is then asked), by name.
+ * A snapshot records a value equal to one as `‹its name›`, and "the standard values" pins each once, in full: a
+ * scenario's value that drifts from the standard one no longer equals it, and is recorded in full again.
+ */
+const standard = {
+  values: Arr.empty<readonly [name: string, value: Json]>(),
+  /** How many of `values` snapshots abbreviate: all of them, but for the scenario pinning them. */
+  abbreviated: Number.POSITIVE_INFINITY
+}
+
+const standardNameOf = <A>(value: A) =>
+  Arr.findFirst(Arr.take(standard.values, standard.abbreviated), ([, known]) => Equal.equals(value, known))
+
+expect.addSnapshotSerializer({
+  test: (value) => Option.isSome(standardNameOf(value)),
+  serialize: (value) => Option.match(standardNameOf(value), { onNone: () => "", onSome: ([name]) => `‹${name}›` })
+})
 
 // ── paying ────────────────────────────────────────────────────────────────────
 
@@ -332,7 +405,7 @@ const challenges = async (asked: Price = price): Promise<Offered> => {
 
   return {
     mpp: Challenge.deserializeList(required.headers["www-authenticate"] ?? ""),
-    x402: acceptedOf(required.data)
+    x402: await acceptedOf(required.data)
   }
 }
 
@@ -389,13 +462,13 @@ scenario("fetch: mpp credential at another price", async () =>
   viaFetch({ amount: "0.003" }, { authorization: authorization(await challenges(), "test") })
 )
 
-scenario("fetch: x402 paid", async () => viaFetch(price, { "payment-signature": signature(await challenges()) }))
+scenario("fetch: x402 paid", async () => viaFetch(price, { "payment-signature": await signature(await challenges()) }))
 
 scenario("fetch: x402 paid, payload with resource, extensions and unknown keys", async () => {
   const offered = await challenges()
 
   return viaFetch(price, {
-    "payment-signature": signature(offered, {
+    "payment-signature": await signature(offered, {
       resource: { url: "http://test.local/orders/1", description: "d", tags: ["a"], iconUrl: "i", other: 1 },
       extensions: { bazaar: { a: 1 } },
       unknown: true,
@@ -406,10 +479,12 @@ scenario("fetch: x402 paid, payload with resource, extensions and unknown keys",
 
 scenario("fetch: x402 malformed header", () => viaFetch(price, { "payment-signature": "!!!" }))
 
-scenario("fetch: x402 wrong shape", () => viaFetch(price, { "payment-signature": toHeader({ x402Version: 1 }) }))
+scenario("fetch: x402 wrong shape", async () =>
+  viaFetch(price, { "payment-signature": await toHeader({ x402Version: 1 }) })
+)
 
 scenario("fetch: x402 bad resource shape", async () =>
-  viaFetch(price, { "payment-signature": signature(await challenges(), { resource: { url: "" } }) })
+  viaFetch(price, { "payment-signature": await signature(await challenges(), { resource: { url: "" } }) })
 )
 
 const others: ReadonlyArray<readonly [field: string, value: Json]> = [
@@ -427,14 +502,14 @@ for (const [field, value] of others) {
     const offered = await challenges()
 
     return viaFetch(price, {
-      "payment-signature": signature(offered, { accepted: { ...offered.x402, [field]: value } })
+      "payment-signature": await signature(offered, { accepted: { ...offered.x402, [field]: value } })
     })
   })
 }
 
 /** Pays over x402 after `prepare` has queued the facilitator's answers. */
 const x402Paid = async (prepare: () => void) => {
-  const paid = signature(await challenges())
+  const paid = await signature(await challenges())
 
   prepare()
 
@@ -471,7 +546,7 @@ scenario("fetch: x402 verify refused with a 400", () =>
 
 scenario("fetch: x402 facilitator down on verify", () =>
   x402Paid(() => {
-    world.verify = [{ status: 500, body: "upstream   exploded" }]
+    world.verify = [garbled(500, "upstream   exploded")]
   })
 )
 
@@ -483,7 +558,7 @@ scenario("fetch: x402 facilitator answers nonsense with a 200", () =>
 
 scenario("fetch: x402 facilitator answers text with a 200", () =>
   x402Paid(() => {
-    world.verify = [{ status: 200, body: "not json" }]
+    world.verify = [garbled(200, "not json")]
   })
 )
 
@@ -513,7 +588,7 @@ scenario("fetch: x402 settle fails with a 400 and a message", () =>
 
 scenario("fetch: x402 facilitator down on settle", () =>
   x402Paid(() => {
-    world.settle = [{ status: 502, body: "<html>bad gateway</html>" }]
+    world.settle = [garbled(502, "<html>bad gateway</html>")]
   })
 )
 
@@ -563,7 +638,10 @@ scenario("fetch: x402 settled, no payer anywhere", () =>
 scenario("fetch: both credentials carried", async () => {
   const offered = await challenges()
 
-  return viaFetch(price, { authorization: authorization(offered, "test"), "payment-signature": signature(offered) })
+  return viaFetch(price, {
+    authorization: authorization(offered, "test"),
+    "payment-signature": await signature(offered)
+  })
 })
 
 scenario("fetch: bad mpp credential beside a good x402 one", async () => {
@@ -571,7 +649,7 @@ scenario("fetch: bad mpp credential beside a good x402 one", async () => {
 
   return viaFetch(price, {
     authorization: authorization(offered, "test", "bad"),
-    "payment-signature": signature(offered)
+    "payment-signature": await signature(offered)
   })
 })
 
@@ -617,7 +695,7 @@ for (const steps of sequences) {
   )
 
   scenario(`verify: x402, then ${then}`, async () =>
-    verifying({ "payment-signature": signature(await challenges()) }, steps)
+    verifying({ "payment-signature": await signature(await challenges()) }, steps)
   )
 }
 
@@ -632,7 +710,7 @@ scenario("verify: mpp crash", async () =>
 )
 
 scenario("verify: x402 invalid", async () => {
-  const paid = signature(await challenges())
+  const paid = await signature(await challenges())
 
   world.verify = [said(200, { isValid: false, invalidReason: "bad_sig" })]
 
@@ -746,7 +824,7 @@ const apiChallenges = async (path: string): Promise<Offered> => {
 
   return {
     mpp: Challenge.deserializeList(unpaid.headers.get("www-authenticate") ?? ""),
-    x402: acceptedOf(Schema.decodeSync(Base64Json)(unpaid.headers.get("payment-required") ?? ""))
+    x402: await acceptedOf(await fromHeader(unpaid.headers.get("payment-required")))
   }
 }
 
@@ -771,15 +849,15 @@ scenario("api: mpp credential for another route", async () =>
 )
 
 scenario("api: x402 paid", async () =>
-  viaApi("/paid", { "payment-signature": signature(await apiChallenges("/paid")) })
+  viaApi("/paid", { "payment-signature": await signature(await apiChallenges("/paid")) })
 )
 
 scenario("api: x402 paid, handler answers 409 with cache-control", async () =>
-  viaApi("/cached", { "payment-signature": signature(await apiChallenges("/cached")) })
+  viaApi("/cached", { "payment-signature": await signature(await apiChallenges("/cached")) })
 )
 
 scenario("api: x402 payment for another route", async () =>
-  viaApi("/cached", { "payment-signature": signature(await apiChallenges("/paid")) })
+  viaApi("/cached", { "payment-signature": await signature(await apiChallenges("/paid")) })
 )
 
 scenario("api: x402 malformed", () => viaApi("/paid", { "payment-signature": "!!!" }))
@@ -908,11 +986,11 @@ const rpc = async (
         "mcp-method": method,
         ...headers
       },
-      body: toJson({ jsonrpc: "2.0", id: 1, method, params })
+      body: await toJson({ jsonrpc: "2.0", id: 1, method, params })
     })
   )
 
-  return Schema.decodeSync(JsonText)(await response.text())
+  return fromJson(await response.text())
 }
 
 const call = (name: string, args: Arguments, meta: Readonly<Record<string, Json>> = {}) =>
@@ -937,17 +1015,21 @@ const Unpaid = Schema.Struct({
 })
 
 const mcpChallenges = async (name: string, args: Arguments): Promise<Offered> => {
-  const { challenges: offered, x402 } = Schema.decodeUnknownSync(Unpaid)(await call(name, args)).error.data
+  const unpaid = await Effect.runPromise(Schema.decodeUnknownEffect(Unpaid)(await call(name, args)))
+  const { challenges: offered, x402 } = unpaid.error.data
 
-  return { mpp: Arr.map(offered, (offer) => Challenge.Schema.parse(offer)), x402: acceptedOf(x402) }
+  return { mpp: Arr.map(offered, (offer) => Challenge.Schema.parse(offer)), x402: await acceptedOf(x402) }
 }
 
 /** A call's `_meta` paying over MPP, with the credential as mppx's MCP client sends it. */
-const mcpMpp = async (name: string, args: Arguments, token = "good") => ({
-  [MppMcp.credentialMetaKey]: Schema.decodeSync(JsonText)(
-    toJson(Schema.decodeUnknownSync(Schema.Json)(mppCredential(await mcpChallenges(name, args), "test", token)))
-  )
-})
+const mcpMpp = async (name: string, args: Arguments, token = "good") => {
+  const credential = mppCredential(await mcpChallenges(name, args), "test", token)
+
+  // Through JSON text, which drops the `undefined` fields mppx leaves in.
+  return {
+    [MppMcp.credentialMetaKey]: await fromJson(await Effect.runPromise(Schema.encodeEffect(UnknownText)(credential)))
+  }
+}
 
 /** A call's `_meta` paying over x402. */
 const mcpX402 = async (name: string, args: Arguments) => ({
@@ -1020,4 +1102,44 @@ scenario("mcp settleAfter: x402 refused at verify", async () => {
   world.verify = [said(200, { isValid: false, invalidReason: "insufficient_funds" })]
 
   return call("mint", order, meta)
+})
+
+// ── the standard values ───────────────────────────────────────────────────────
+
+const standardise = (name: string, values: ReadonlyArray<Json>) => {
+  for (const [index, value] of values.entries()) {
+    if (Option.isNone(standardNameOf(value))) {
+      standard.values.push([values.length === 1 ? name : `${name}, ${index + 1} of ${values.length}`, value])
+    }
+  }
+}
+
+beforeAll(async () => {
+  const { x402: requirement } = await challenges()
+  const required = await runtime.runPromise(Effect.flip(pay(price, orderRequest({}))))
+  const unpaidOrder = await Effect.runPromise(Schema.decodeUnknownEffect(Unpaid)(await call("order", order)))
+  const unpaidMint = await Effect.runPromise(Schema.decodeUnknownEffect(Unpaid)(await call("mint", order)))
+
+  standardise("x402 requirement", [requirement])
+  standardise("x402 facilitator request", [
+    { x402Version: 2, paymentPayload: x402Payload(requirement), paymentRequirements: requirement }
+  ])
+  standardise("x402 settlement", [SETTLEMENT])
+  standardise(
+    "mpp challenge",
+    await Effect.runPromise(Schema.decodeUnknownEffect(Schema.Array(Schema.Json))(required.data["challenges"]))
+  )
+  standardise("x402 resource", [required.data["resource"] ?? null])
+  standardise("mpp challenge for order 1 over MCP", unpaidOrder.error.data.challenges)
+  standardise("mpp challenge for mint 1 over MCP", unpaidMint.error.data.challenges)
+  reset()
+})
+
+it("the standard values", () => {
+  for (const [index, [name, value]] of standard.values.entries()) {
+    standard.abbreviated = index
+    expect(value).toMatchSnapshot(name)
+  }
+
+  standard.abbreviated = Number.POSITIVE_INFINITY
 })
