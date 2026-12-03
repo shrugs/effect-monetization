@@ -130,8 +130,8 @@ const SignatureHeader = header(PaymentPayload)
 const ResponseHeader = header(SettleResponse)
 
 /**
- * A dollar amount (`"0.002"`) in a token's base units, by its digits: `"2000"` at 6 decimals. Digits past the
- * token's precision are dropped. An amount that isn't a plain decimal is the merchant's mistake, and a defect.
+ * A dollar amount (`"0.002"`) in a token's base units, by its digits: `"2000"` at 6 decimals. An amount that isn't a
+ * plain decimal, or has more decimals than the token, is the merchant's mistake, and a defect.
  */
 const baseUnits = (amount: string, decimals: number) => {
   const places = decimalsOf(amount)
