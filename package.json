@@ -1,6 +1,6 @@
 {
   "name": "effect-monetization",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Charge for Effect HttpApi endpoints, MCP tools and plain Requests over MPP and x402",
   "license": "MIT",
   "author": "Matt Condon (shrugs)",
