@@ -88,10 +88,13 @@ const FortuneLive = HttpApiBuilder.group(Api, "fortune", (handlers) =>
     .handle("fortune", () => Effect.succeed({ fortune: "You will deliver what was paid for." }))
     .handle("oracle", () =>
       // The payment is taken before the handler runs, so it is here to record.
-      Effect.map(Effect.serviceOption(Paid), (paid) => ({
-        answer: "Yes.",
-        payment: Option.match(paid, { onNone: () => "", onSome: (receipt) => receipt.reference })
-      }))
+      Paid.pipe(
+        Effect.serviceOption,
+        Effect.map((paid) => ({
+          answer: "Yes.",
+          payment: Option.match(paid, { onNone: () => "", onSome: (receipt) => receipt.reference })
+        }))
+      )
     )
     .handle("health", () => Effect.succeed("ok" as const))
 )
@@ -122,7 +125,7 @@ const OrderRoute = HttpRouter.add("POST", "/orders/:id", (served) =>
           receipt
         )
       ),
-      Effect.catchTag("PaymentRequired", (error) => Effect.succeed(challenge(error))),
+      Effect.catchTag("PaymentRequired", (error) => error.pipe(challenge, Effect.succeed)),
       Effect.map(HttpServerResponse.fromWeb)
     )
   })
@@ -134,7 +137,10 @@ const OrderCall = Schema.Struct({ arguments: Schema.Struct({ id: Schema.String }
 
 /** Priced from the call's arguments; a call without an order id isn't charged, and the handler refuses it. */
 const OrderPaywall = paywall(({ payload }) =>
-  Effect.succeed(Option.map(Schema.decodeUnknownOption(OrderCall)(payload), (call) => orderPrice(call.arguments.id)))
+  Schema.decodeUnknownOption(OrderCall)(payload).pipe(
+    Option.map((call) => orderPrice(call.arguments.id)),
+    Effect.succeed
+  )
 )
 
 const OrderTool = Layer.effectDiscard(
@@ -151,17 +157,23 @@ const OrderTool = Layer.effectDiscard(
       // The paywall's layer put its middleware in this context; it runs around the handler.
       services: yield* Effect.context<never>(),
       handle: () =>
-        Effect.map(Effect.serviceOption(Paid), (paid) =>
-          Option.match(paid, {
-            onNone: () =>
-              McpSchema.CallToolResult.make({ content: [{ type: "text", text: "order needs an id." }], isError: true }),
-            onSome: (receipt) =>
-              McpSchema.CallToolResult.make({
-                content: [{ type: "text", text: `Ordered; paid ${receipt.reference}.` }],
-                structuredContent: { rail: receipt.rail, payment: receipt.reference, payer: receipt.payer },
-                _meta: receipt.meta
-              })
-          })
+        Paid.pipe(
+          Effect.serviceOption,
+          Effect.map((paid) =>
+            Option.match(paid, {
+              onNone: () =>
+                McpSchema.CallToolResult.make({
+                  content: [{ type: "text", text: "order needs an id." }],
+                  isError: true
+                }),
+              onSome: (receipt) =>
+                McpSchema.CallToolResult.make({
+                  content: [{ type: "text", text: `Ordered; paid ${receipt.reference}.` }],
+                  structuredContent: { rail: receipt.rail, payment: receipt.reference, payer: receipt.payer },
+                  _meta: receipt.meta
+                })
+            })
+          )
         )
     })
   })

@@ -41,7 +41,7 @@ const makeFacilitator = () => {
         Match.orElse(() => new Response(null, { status: 404 }))
       )
 
-      return Effect.runPromise(Effect.as(Effect.sleep("200 millis"), answer))
+      return Effect.runPromise(Effect.sleep("200 millis").pipe(Effect.as(answer)))
     }
   }
 

@@ -27,7 +27,7 @@ export default {
       : app.runPromise(
           pay({ amount: "0.001" }, request).pipe(
             Effect.map((receipt) => stamp(new Response("paid"), receipt)),
-            Effect.catchTag("PaymentRequired", (error) => Effect.succeed(challenge(error)))
+            Effect.catchTag("PaymentRequired", (error) => error.pipe(challenge, Effect.succeed))
           )
         )
   }

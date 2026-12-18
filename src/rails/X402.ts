@@ -42,7 +42,7 @@ const ResourceInfo = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   mimeType: Schema.optionalKey(Schema.String),
   serviceName: Schema.optionalKey(Schema.String),
-  tags: Schema.optionalKey(Schema.Array(Schema.String)),
+  tags: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   iconUrl: Schema.optionalKey(Schema.String)
 })
 
@@ -89,8 +89,10 @@ interface PaymentPayload extends Schema.Schema.Type<typeof PaymentPayload> {}
 
 /** A field a facilitator may leave out or send as `null`; either way it is absent once decoded. */
 const absentOr = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(Schema.NullOr(schema)).pipe(
-    Schema.decodeTo(Schema.optionalKey(Schema.toType(schema)), {
+  schema.pipe(
+    Schema.NullOr,
+    Schema.optionalKey,
+    Schema.decodeTo(schema.pipe(Schema.toType, Schema.optionalKey), {
       decode: SchemaGetter.transformOptional(Option.filter(Predicate.isNotNull)),
       encode: SchemaGetter.passthrough()
     })
@@ -229,10 +231,10 @@ const make = Effect.fnUntraced(function* (options: X402Options) {
     // Over MCP it sits under `x402`, beside MPP's challenges, as x402's MCP client reads a -32042 error's data.
     return yield* Carrier.$match(carrier, {
       Http: () =>
-        Effect.map(Effect.orDie(Schema.encodeEffect(RequiredHeader)(required)), (encoded): Offer => ({
-          headers: { "payment-required": encoded },
-          data: required
-        })),
+        Schema.encodeEffect(RequiredHeader)(required).pipe(
+          Effect.orDie,
+          Effect.map((encoded): Offer => ({ headers: { "payment-required": encoded }, data: required }))
+        ),
       Mcp: () => Effect.succeed<Offer>({ headers: {}, data: { x402: required } })
     })
   })

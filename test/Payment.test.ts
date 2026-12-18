@@ -410,11 +410,10 @@ describe("Payment", () => {
       yield* tick
 
       // The broadcast is now waiting on `pending`; the interrupt must wait for it.
-      const interrupting = yield* Effect.forkChild(
-        Effect.andThen(
-          Fiber.interrupt(settling),
-          Effect.sync(() => ledger.events.push("interrupted"))
-        )
+      const interrupting = yield* settling.pipe(
+        Fiber.interrupt,
+        Effect.andThen(Effect.sync(() => ledger.events.push("interrupted"))),
+        Effect.forkChild
       )
 
       yield* tick
@@ -450,8 +449,9 @@ const order = (price: Price, authorization?: string) =>
 
 /** The unpaid `/order`'s challenges at `price`. */
 const offered = (price: Price) =>
-  Effect.map(Effect.flip(order(price)), (required) =>
-    Challenge.deserializeList(required.headers["www-authenticate"] ?? "")
+  order(price).pipe(
+    Effect.flip,
+    Effect.map((required) => Challenge.deserializeList(required.headers["www-authenticate"] ?? ""))
   )
 
 const amounts = (challenges: ReadonlyArray<Challenge.Challenge>) =>
@@ -600,11 +600,14 @@ describe("Per-method prices", () => {
 
 /** The defect `price` fails `/order` with: a mistake in the price, not the payer's. */
 const defectOf = (price: Price) =>
-  Effect.map(Effect.exit(order(price)), (exit) => {
-    assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${price.amount} was charged or refused`)
+  order(price).pipe(
+    Effect.exit,
+    Effect.map((exit) => {
+      assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${price.amount} was charged or refused`)
 
-    return Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ""
-  })
+      return Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ""
+    })
+  )
 
 /** x402 alone, with USDC (6 decimals). Offering asks no facilitator. */
 const X402Only = X402.layer({
@@ -754,14 +757,10 @@ const DocumentedSpec = Schema.Struct({
 describe("MppOpenApi", () => {
   it.effect("documents priced operations", () =>
     Effect.gen(function* () {
-      const spec = yield* Schema.decodeUnknownEffect(DocumentedSpec)(
-        OpenApi.fromApi(
-          MppOpenApi.annotate(Api, {
-            methods: [validatingMethod(makeLedger())],
-            serviceInfo: { categories: ["test"] }
-          })
-        )
-      )
+      const spec = yield* MppOpenApi.annotate(Api, {
+        methods: [validatingMethod(makeLedger())],
+        serviceInfo: { categories: ["test"] }
+      }).pipe(OpenApi.fromApi, Schema.decodeUnknownEffect(DocumentedSpec))
 
       assert.deepStrictEqual(spec.paths["/paid"]?.post?.["x-payment-info"], {
         offers: [{ amount: "2000", currency: "usd", intent: "charge", method: "test", recipient: "acct_1" }]
@@ -792,14 +791,10 @@ describe("MppOpenApi", () => {
         )
       )
 
-      const spec = yield* Schema.decodeUnknownEffect(DocumentedSpec)(
-        OpenApi.fromApi(
-          MppOpenApi.annotate(Orders, {
-            methods: [validatingMethod(makeLedger()), cardMethod],
-            serviceInfo: { categories: ["test"] }
-          })
-        )
-      )
+      const spec = yield* MppOpenApi.annotate(Orders, {
+        methods: [validatingMethod(makeLedger()), cardMethod],
+        serviceInfo: { categories: ["test"] }
+      }).pipe(OpenApi.fromApi, Schema.decodeUnknownEffect(DocumentedSpec))
 
       assert.deepStrictEqual(spec.paths["/order"]?.post?.["x-payment-info"], {
         offers: [

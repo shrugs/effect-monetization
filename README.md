@@ -131,7 +131,10 @@ import { Paid } from "effect-monetization"
 import { paywall } from "effect-monetization/mcp"
 
 const OrderPaywall = paywall(({ payload }) =>
-  Effect.succeed(Option.map(Schema.decodeUnknownOption(OrderCall)(payload), (call) => priceOf(call.arguments)))
+  Schema.decodeUnknownOption(OrderCall)(payload).pipe(
+    Option.map((call) => priceOf(call.arguments)),
+    Effect.succeed
+  )
 )
 
 // Provide OrderPaywall.layer to the tool's registration; in its handler:
@@ -174,7 +177,7 @@ import { challenge, pay, stamp } from "effect-monetization/fetch"
 
 const response = yield* pay(price, request).pipe(
   Effect.map((receipt) => stamp(Response.json({ paid: receipt.reference }), receipt)),
-  Effect.catchTag("PaymentRequired", (error) => Effect.succeed(challenge(error)))
+  Effect.catchTag("PaymentRequired", (error) => error.pipe(challenge, Effect.succeed))
 )
 ```
 

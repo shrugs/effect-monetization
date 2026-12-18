@@ -76,11 +76,12 @@ export class Payment extends HttpApiMiddleware.Service<Payment>()("effect-moneti
           onSuccess: (receipt) =>
             Effect.andThen(
               HttpEffect.appendPreResponseHandler((_, response) =>
-                Effect.succeed(
-                  HttpServerResponse.setHeaders(response, {
+                response.pipe(
+                  HttpServerResponse.setHeaders({
                     ...receipt.headers,
                     "cache-control": privateCacheControl(response.headers["cache-control"])
-                  })
+                  }),
+                  Effect.succeed
                 )
               ),
               Effect.provideService(httpEffect, Paid, receipt)

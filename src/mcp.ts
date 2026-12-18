@@ -109,7 +109,7 @@ export const paywall = (
           )
 
           // Whether the handler answers or fails, a settle the rail refused answers the call as unpaid.
-          const exit = yield* Effect.exit(Effect.provideService(effect, Verified, { ...verified.success, settle }))
+          const exit = yield* effect.pipe(Effect.provideService(Verified, { ...verified.success, settle }), Effect.exit)
 
           if (outcome.refused !== undefined) return yield* unpaid(outcome.refused)
           const result = yield* exit

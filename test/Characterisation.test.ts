@@ -77,7 +77,7 @@ const fromHeader = (header: string | null) => Effect.runPromise(Schema.decodeEff
 const X402Required = Schema.Struct({ accepts: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.Json)) })
 
 const acceptedOf = (required: Json) =>
-  Effect.runPromise(Effect.map(Schema.decodeUnknownEffect(X402Required)(required), ({ accepts }) => accepts[0]))
+  Effect.runPromise(Schema.decodeUnknownEffect(X402Required)(required).pipe(Effect.map(({ accepts }) => accepts[0])))
 
 // ── fakes ─────────────────────────────────────────────────────────────────────
 
@@ -269,9 +269,9 @@ const describeHeader = async (
 
   const same =
     name === "www-authenticate" &&
-    Option.exists(
-      Option.flatMap(data, (said) => Schema.decodeUnknownOption(Challenges)(said["challenges"])),
-      (challenges) => Arr.join(challenges, ", ") === value
+    data.pipe(
+      Option.flatMap((said) => Schema.decodeUnknownOption(Challenges)(said["challenges"])),
+      Option.exists((challenges) => Arr.join(challenges, ", ") === value)
     )
 
   return same ? "‹the body's challenges›" : value
@@ -676,7 +676,7 @@ const verifying = (headers: Readonly<Record<string, string>>, steps: ReadonlyArr
 
             if (step === "refuse") world.settle = [unsettled("nonce_used", "")]
 
-            return Effect.map(Effect.exit(verified.settle), outcome)
+            return verified.settle.pipe(Effect.exit, Effect.map(outcome))
           }),
         { concurrency: 1 }
       )
@@ -725,7 +725,7 @@ scenario("verify: x402 invalid", async () => {
 
 /** Pays `price` on `rails` alone, over `carrier`. */
 const alone = async <E>(rails: Layer.Layer<never, E, Monetization>, carriers: ReadonlyArray<Carrier>) => {
-  const only = ManagedRuntime.make(opened(rails))
+  const only = rails.pipe(opened, ManagedRuntime.make)
 
   const results = await only.runPromise(
     Effect.forEach(
@@ -779,16 +779,19 @@ const Api = HttpApi.make("test")
   .middleware(Payment)
 
 /** Answers with the payment it reads as `Paid`, or "" without one. */
-const answered = Effect.map(Effect.serviceOption(Paid), (paid) => {
-  world.events.push("handler")
+const answered = Paid.pipe(
+  Effect.serviceOption,
+  Effect.map((paid) => {
+    world.events.push("handler")
 
-  return {
-    paid: Option.match(paid, {
-      onNone: () => "",
-      onSome: (receipt) => `${receipt.rail} ${receipt.method} ${receipt.reference} ${receipt.payer}`
-    })
-  }
-})
+    return {
+      paid: Option.match(paid, {
+        onNone: () => "",
+        onSome: (receipt) => `${receipt.rail} ${receipt.method} ${receipt.reference} ${receipt.payer}`
+      })
+    }
+  })
+)
 
 const ToolsLive = HttpApiBuilder.group(Api, "tools", (handlers) =>
   handlers
@@ -877,14 +880,15 @@ const Call = Schema.Struct({ arguments: Arguments })
 
 /** Priced by its `id`; a call without one isn't charged. */
 const priceOfCall = ({ payload }: McpServer.MiddlewareOptions) =>
-  Effect.succeed(
-    Option.flatMap(Schema.decodeUnknownOption(Call)(payload), (call) =>
+  Schema.decodeUnknownOption(Call)(payload).pipe(
+    Option.flatMap((call) =>
       Option.map(Option.fromUndefinedOr(call.arguments.id), (id): Price => ({
         amount: "0.002",
         description: `Order ${id}`,
         externalId: id
       }))
-    )
+    ),
+    Effect.succeed
   )
 
 const text = (value: string) => [{ type: "text" as const, text: value }]
@@ -910,19 +914,22 @@ const tool = (name: string, handle: (payload: Arguments) => Effect.Effect<McpSch
 
 /** Paid before the work: answers with the payment it reads as `Paid`. */
 const OrderTool = tool("order", () =>
-  Effect.map(Effect.serviceOption(Paid), (paid) => {
-    world.events.push("handler")
+  Paid.pipe(
+    Effect.serviceOption,
+    Effect.map((paid) => {
+      world.events.push("handler")
 
-    return Option.match(paid, {
-      onNone: () => McpSchema.CallToolResult.make({ content: text("unpriced"), isError: true }),
-      onSome: ({ rail, method, reference, payer, meta }) =>
-        McpSchema.CallToolResult.make({
-          content: text("ordered"),
-          structuredContent: { rail, method, reference, payer },
-          _meta: meta
-        })
+      return Option.match(paid, {
+        onNone: () => McpSchema.CallToolResult.make({ content: text("unpriced"), isError: true }),
+        onSome: ({ rail, method, reference, payer, meta }) =>
+          McpSchema.CallToolResult.make({
+            content: text("ordered"),
+            structuredContent: { rail, method, reference, payer },
+            _meta: meta
+          })
+      })
     })
-  })
+  )
 ).pipe(Layer.provide(paywall(priceOfCall).layer))
 
 /** Paid after the work: what it does with its `Verified` payment is the call's `mode`. */
