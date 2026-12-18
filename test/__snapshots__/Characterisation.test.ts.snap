@@ -34,7 +34,7 @@ exports[`api: mpp bad token 1`] = `
           ‹x402 requirement›,
         ],
         "challenges": [
-          "Payment id="GoDf0jhLzMoCQLittiCpPSsQ78DQZ5k0jJYhEK932pQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="Paid", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvcGFpZCJ9"",
+          "Payment id="1qb2N38VYC5LI1UEaX8X_UYDwTLFiHMHf497aX-e5w4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="Paid", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvcGFpZCJ9"",
         ],
         "error": "Payment verification failed: bad token.",
         "resource": {
@@ -49,7 +49,7 @@ exports[`api: mpp bad token 1`] = `
     },
     "headers": {
       "cache-control": "no-store",
-      "content-length": "924",
+      "content-length": "864",
       "content-type": "application/json",
       "payment-required": "‹the body's data, less its challenges›",
       "www-authenticate": "‹the body's challenges›",
@@ -86,9 +86,9 @@ exports[`api: mpp credential for another route 1`] = `
           ‹x402 requirement›,
         ],
         "challenges": [
-          "Payment id="tjDebXRatSnxG1zL51_wQj77dpAXFjrc35zmh4UuL8I", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvY2FjaGVkIn0"",
+          "Payment id="rRAEZmmOg6lItoRZmC1-nskfkpVxIh-aZARm-jEsGlk", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvY2FjaGVkIn0"",
         ],
-        "error": "Challenge "GoDf0jhLzMoCQLittiCpPSsQ78DQZ5k0jJYhEK932pQ" is invalid: credential scope does not match this route's requirements.",
+        "error": "Challenge "1qb2N38VYC5LI1UEaX8X_UYDwTLFiHMHf497aX-e5w4" is invalid: credential scope does not match this route's requirements.",
         "resource": {
           "description": "",
           "mimeType": "application/json",
@@ -96,12 +96,12 @@ exports[`api: mpp credential for another route 1`] = `
         },
         "x402Version": 2,
       },
-      "message": "Challenge "GoDf0jhLzMoCQLittiCpPSsQ78DQZ5k0jJYhEK932pQ" is invalid: credential scope does not match this route's requirements.",
+      "message": "Challenge "1qb2N38VYC5LI1UEaX8X_UYDwTLFiHMHf497aX-e5w4" is invalid: credential scope does not match this route's requirements.",
       "refusedBy": "mpp",
     },
     "headers": {
       "cache-control": "no-store",
-      "content-length": "1081",
+      "content-length": "1021",
       "content-type": "application/json",
       "payment-required": "‹the body's data, less its challenges›",
       "www-authenticate": "‹the body's challenges›",
@@ -147,7 +147,7 @@ exports[`api: unpaid 1`] = `
           ‹x402 requirement›,
         ],
         "challenges": [
-          "Payment id="GoDf0jhLzMoCQLittiCpPSsQ78DQZ5k0jJYhEK932pQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="Paid", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvcGFpZCJ9"",
+          "Payment id="1qb2N38VYC5LI1UEaX8X_UYDwTLFiHMHf497aX-e5w4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="Paid", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvcGFpZCJ9"",
         ],
         "error": "Payment required",
         "resource": {
@@ -162,7 +162,7 @@ exports[`api: unpaid 1`] = `
     },
     "headers": {
       "cache-control": "no-store",
-      "content-length": "877",
+      "content-length": "817",
       "content-type": "application/json",
       "payment-required": "‹the body's data, less its challenges›",
       "www-authenticate": "‹the body's challenges›",
@@ -184,7 +184,7 @@ exports[`api: x402 malformed 1`] = `
           ‹x402 requirement›,
         ],
         "challenges": [
-          "Payment id="GoDf0jhLzMoCQLittiCpPSsQ78DQZ5k0jJYhEK932pQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="Paid", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvcGFpZCJ9"",
+          "Payment id="1qb2N38VYC5LI1UEaX8X_UYDwTLFiHMHf497aX-e5w4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="Paid", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvcGFpZCJ9"",
         ],
         "error": "x402: the PAYMENT-SIGNATURE header is malformed.",
         "resource": {
@@ -199,7 +199,7 @@ exports[`api: x402 malformed 1`] = `
     },
     "headers": {
       "cache-control": "no-store",
-      "content-length": "943",
+      "content-length": "883",
       "content-type": "application/json",
       "payment-required": "‹the body's data, less its challenges›",
       "www-authenticate": "‹the body's challenges›",
@@ -364,7 +364,7 @@ exports[`fetch: both credentials carried 1`] = `
         },
         "meta": {
           "org.paymentauth/receipt": {
-            "challengeId": "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8",
+            "challengeId": "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs",
             "method": "test",
             "reference": "tx-1",
             "status": "success",
@@ -511,13 +511,13 @@ exports[`fetch: mpp credential at another price 1`] = `
               },
             ],
             "challenges": [
-              "Payment id="BacJ_rJi-G_rDvEPSGfU-9KsVVEed2ObieT12TxbmqQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIzMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="OfEr95LbD5OToaJQRjHfrRMxQ_WmUdQ74NDFoVKg2Nc", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIzMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             ],
-            "error": "Challenge "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8" is invalid: credential amount does not match this route's requirements.",
+            "error": "Challenge "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs" is invalid: credential amount does not match this route's requirements.",
             "resource": ‹x402 resource›,
             "x402Version": 2,
           },
-          "message": "Challenge "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8" is invalid: credential amount does not match this route's requirements.",
+          "message": "Challenge "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs" is invalid: credential amount does not match this route's requirements.",
           "refusedBy": "mpp",
         },
         "headers": {
@@ -625,7 +625,7 @@ exports[`fetch: mpp paid 1`] = `
         },
         "meta": {
           "org.paymentauth/receipt": {
-            "challengeId": "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8",
+            "challengeId": "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs",
             "method": "test",
             "reference": "tx-1",
             "status": "success",
@@ -671,7 +671,7 @@ exports[`fetch: mpp paid by card, cache-control kept 1`] = `
           },
           "meta": {
             "org.paymentauth/receipt": {
-              "challengeId": "UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE",
+              "challengeId": "dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM",
               "method": "card",
               "reference": "pi_1",
               "status": "success",
@@ -705,7 +705,7 @@ exports[`fetch: mpp paid by card, cache-control kept 1`] = `
           },
           "meta": {
             "org.paymentauth/receipt": {
-              "challengeId": "UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE",
+              "challengeId": "dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM",
               "method": "card",
               "reference": "pi_1",
               "status": "success",
@@ -792,7 +792,7 @@ exports[`fetch: unpaid 1`] = `
               ‹x402 requirement›,
             ],
             "challenges": [
-              "Payment id="3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="An order", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="An order", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             ],
             "error": "Payment required",
             "resource": {
@@ -867,8 +867,8 @@ exports[`fetch: unpaid at amount 007.5 1`] = `
               },
             ],
             "challenges": [
-              "Payment id="_hEp7rJ7rex0Q5k3_HozhH_mOfq3j-qS7I-Bw_5vyDk", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiI3NTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
-              "Payment id="kgyO6NNpkb33oZKBjp_juCGSs5WUmddZ5usEppgCmd4", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiI3NTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="ztECSRXOp3so8w6T4PjEdhZpmfPjFoZaEJxQi796rfM", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiI3NTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="9ao7Cu2UrG_5y3Av8i2JM3G5_vfDAm2uN_rHEBs9bMw", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiI3NTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             ],
             "error": "Payment required",
             "resource": ‹x402 resource›,
@@ -917,8 +917,8 @@ exports[`fetch: unpaid at amount 1 1`] = `
               },
             ],
             "challenges": [
-              "Payment id="H_F15q4vkUU99HS3XoJDog91WWAt-9xTly9VXcizlnQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
-              "Payment id="UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="Q-jVmbMXydjcU5HMXbh7O3yoLD6P_riIwitQni6u48s", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             ],
             "error": "Payment required",
             "resource": ‹x402 resource›,
@@ -989,8 +989,8 @@ exports[`fetch: unpaid, per-method prices 1`] = `
               },
             ],
             "challenges": [
-              "Payment id="H_F15q4vkUU99HS3XoJDog91WWAt-9xTly9VXcizlnQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="An order", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
-              "Payment id="1GdF_ZcvWNziY45ER_aoBjyUektJtEVVKY-R5CAlib0", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxNTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="By card", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="Q-jVmbMXydjcU5HMXbh7O3yoLD6P_riIwitQni6u48s", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="An order", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "Payment id="AbOfU7iXa-IMuBXrBsbPMoEdkWG5bLF6GFzWO4ofv9o", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxNTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", description="By card", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             ],
             "error": "Payment required",
             "resource": {
@@ -1043,8 +1043,8 @@ exports[`fetch: unpaid, price bound with externalId, expires and meta 1`] = `
               },
             ],
             "challenges": [
-              "Payment id="aFyn2oQ5WDj_0yiBecXQ7cfmVnSOnAtR80VEamw9NPE", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxNTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJleHBpcmVzIjoiMjAyNi0wMS0wMlQwMDowMDowMC4wMDBaIiwiZXh0ZXJuYWxJZCI6Im9yZGVyXzEiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-02T00:00:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEiLCJhIjoiYiJ9"",
-              "Payment id="xGhXVljqjEWRKrybOEVUVl0mUTUCuiN0PZBZ-AGQNFo", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxNTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJleHBpcmVzIjoiMjAyNi0wMS0wMlQwMDowMDowMC4wMDBaIiwiZXh0ZXJuYWxJZCI6Im9yZGVyXzEiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-02T00:00:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEiLCJhIjoiYiJ9"",
+              "Payment id="svojwjkDfwPvjSmWxVHiGm9sRUcoWp_f1YPoKJSAlJQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxNTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJleHBpcmVzIjoiMjAyNi0wMS0wMlQwMDowMDowMC4wMDBaIiwiZXh0ZXJuYWxJZCI6Im9yZGVyXzEiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-02T00:00:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEiLCJhIjoiYiJ9"",
+              "Payment id="RmFubj838K3mGeQmFs_FZH-F77NKFuwsFhvFGv_Mi58", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxNTAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJleHBpcmVzIjoiMjAyNi0wMS0wMlQwMDowMDowMC4wMDBaIiwiZXh0ZXJuYWxJZCI6Im9yZGVyXzEiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-02T00:00:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEiLCJhIjoiYiJ9"",
             ],
             "error": "Payment required",
             "resource": ‹x402 resource›,
@@ -2587,7 +2587,7 @@ exports[`mcp settleAfter: mpp, handler settle 1`] = `
           "version": "0.0.0",
         },
         "org.paymentauth/receipt": {
-          "challengeId": "psMsA2-X692vRfOgFo2zyQQhu9YfBFPfW2GcHoeITdQ",
+          "challengeId": "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU",
           "method": "test",
           "reference": "tx-1",
           "status": "success",
@@ -2661,7 +2661,7 @@ exports[`mcp settleAfter: mpp, handler swallow 1`] = `
           "version": "0.0.0",
         },
         "org.paymentauth/receipt": {
-          "challengeId": "psMsA2-X692vRfOgFo2zyQQhu9YfBFPfW2GcHoeITdQ",
+          "challengeId": "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU",
           "method": "test",
           "reference": "tx-1",
           "status": "success",
@@ -2701,7 +2701,7 @@ exports[`mcp settleAfter: mpp, handler twice 1`] = `
           "version": "0.0.0",
         },
         "org.paymentauth/receipt": {
-          "challengeId": "psMsA2-X692vRfOgFo2zyQQhu9YfBFPfW2GcHoeITdQ",
+          "challengeId": "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU",
           "method": "test",
           "reference": "tx-1",
           "status": "success",
@@ -3433,7 +3433,7 @@ exports[`mcp: mpp credential for another order 1`] = `
           "version": "0.0.0",
         },
         "org.paymentauth/receipt": {
-          "challengeId": "LnPH2j7H9bTVy-TaOnSGic5P2BLhlikNvpOmXKiImhI",
+          "challengeId": "HDvqOxouC67-h4k_-5O8Ln5t6EN36qr6woVDyDB_ppE",
           "method": "test",
           "reference": "tx-1",
           "status": "success",
@@ -3475,7 +3475,7 @@ exports[`mcp: mpp credential for another tool 1`] = `
           "accepts": [
             ‹x402 requirement›,
           ],
-          "error": "Challenge "psMsA2-X692vRfOgFo2zyQQhu9YfBFPfW2GcHoeITdQ" is invalid: credential scope does not match this route's requirements.",
+          "error": "Challenge "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU" is invalid: credential scope does not match this route's requirements.",
           "resource": {
             "description": "Order 1",
             "mimeType": "application/json",
@@ -3484,7 +3484,7 @@ exports[`mcp: mpp credential for another tool 1`] = `
           "x402Version": 2,
         },
       },
-      "message": "Challenge "psMsA2-X692vRfOgFo2zyQQhu9YfBFPfW2GcHoeITdQ" is invalid: credential scope does not match this route's requirements.",
+      "message": "Challenge "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU" is invalid: credential scope does not match this route's requirements.",
     },
     "id": 1,
     "jsonrpc": "2.0",
@@ -3545,7 +3545,7 @@ exports[`mcp: mpp paid 1`] = `
           "version": "0.0.0",
         },
         "org.paymentauth/receipt": {
-          "challengeId": "LnPH2j7H9bTVy-TaOnSGic5P2BLhlikNvpOmXKiImhI",
+          "challengeId": "HDvqOxouC67-h4k_-5O8Ln5t6EN36qr6woVDyDB_ppE",
           "method": "test",
           "reference": "tx-1",
           "status": "success",
@@ -3796,11 +3796,11 @@ exports[`mpp: alone, requiresAuth reads Payment-Authorization 1`] = `
       "required": {
         "data": {
           "challenges": [
-            "Payment id="6M2ddpAENW_Swp0JFK2L-KkWSqkQLs9Su7o2dluJ5Qc", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+            "Payment id="hm8pXdcM0bnrfJhp9NfVQCoO5u4M72a3qeVZcjEdmZ4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
           ],
         },
         "headers": {
-          "www-authenticate": "Payment id="6M2ddpAENW_Swp0JFK2L-KkWSqkQLs9Su7o2dluJ5Qc", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+          "www-authenticate": "Payment id="hm8pXdcM0bnrfJhp9NfVQCoO5u4M72a3qeVZcjEdmZ4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
         },
         "message": "Payment required",
         "refusedBy": null,
@@ -3810,11 +3810,11 @@ exports[`mpp: alone, requiresAuth reads Payment-Authorization 1`] = `
       "required": {
         "data": {
           "challenges": [
-            "Payment id="6M2ddpAENW_Swp0JFK2L-KkWSqkQLs9Su7o2dluJ5Qc", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+            "Payment id="hm8pXdcM0bnrfJhp9NfVQCoO5u4M72a3qeVZcjEdmZ4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
           ],
         },
         "headers": {
-          "www-authenticate": "Payment id="6M2ddpAENW_Swp0JFK2L-KkWSqkQLs9Su7o2dluJ5Qc", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+          "www-authenticate": "Payment id="hm8pXdcM0bnrfJhp9NfVQCoO5u4M72a3qeVZcjEdmZ4", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", header="Payment-Authorization", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
         },
         "message": "Payment required",
         "refusedBy": null,
@@ -3827,7 +3827,7 @@ exports[`mpp: alone, requiresAuth reads Payment-Authorization 1`] = `
         },
         "meta": {
           "org.paymentauth/receipt": {
-            "challengeId": "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8",
+            "challengeId": "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs",
             "method": "test",
             "reference": "tx-1",
             "status": "success",
@@ -3870,16 +3870,16 @@ exports[`no rails 1`] = `
 }
 `;
 
-exports[`the standard values > mpp challenge 1`] = `"Payment id="3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ""`;
+exports[`the standard values > mpp challenge 1`] = `"Payment id="BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIyMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ""`;
 
 exports[`the standard values > mpp challenge for mint 1 over MCP 1`] = `
 {
   "description": "Order 1",
   "expires": "2026-01-01T00:05:00.000Z",
-  "id": "psMsA2-X692vRfOgFo2zyQQhu9YfBFPfW2GcHoeITdQ",
+  "id": "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU",
   "intent": "charge",
   "method": "test",
-  "opaque": "eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoidG9vbHMvY2FsbCBtaW50In0",
+  "opaque": "eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoidG9vbHMvY2FsbCBtaW50In0",
   "realm": "test.local",
   "request": {
     "amount": "2000",
@@ -3894,10 +3894,10 @@ exports[`the standard values > mpp challenge for order 1 over MCP 1`] = `
 {
   "description": "Order 1",
   "expires": "2026-01-01T00:05:00.000Z",
-  "id": "LnPH2j7H9bTVy-TaOnSGic5P2BLhlikNvpOmXKiImhI",
+  "id": "HDvqOxouC67-h4k_-5O8Ln5t6EN36qr6woVDyDB_ppE",
   "intent": "charge",
   "method": "test",
-  "opaque": "eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoidG9vbHMvY2FsbCBvcmRlciJ9",
+  "opaque": "eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoidG9vbHMvY2FsbCBvcmRlciJ9",
   "realm": "test.local",
   "request": {
     "amount": "2000",
@@ -4036,8 +4036,8 @@ exports[`verify: mpp card, then refuse, settle 1`] = `
                 },
               ],
               "challenges": [
-                "Payment id="H_F15q4vkUU99HS3XoJDog91WWAt-9xTly9VXcizlnQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
-                "Payment id="UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+                "Payment id="Q-jVmbMXydjcU5HMXbh7O3yoLD6P_riIwitQni6u48s", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+                "Payment id="dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
               ],
               "error": "Payment verification failed: card declined.",
               "resource": ‹x402 resource›,
@@ -4045,7 +4045,7 @@ exports[`verify: mpp card, then refuse, settle 1`] = `
             },
             "headers": {
               "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwiZXJyb3IiOiJQYXltZW50IHZlcmlmaWNhdGlvbiBmYWlsZWQ6IGNhcmQgZGVjbGluZWQuIiwicmVzb3VyY2UiOnsidXJsIjoiaHR0cDovL3Rlc3QubG9jYWwvb3JkZXJzLzEiLCJkZXNjcmlwdGlvbiI6IiIsIm1pbWVUeXBlIjoiYXBwbGljYXRpb24vanNvbiJ9LCJhY2NlcHRzIjpbeyJzY2hlbWUiOiJleGFjdCIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJhc3NldCI6IjB4MDM2Q2JENTM4NDJjNTQyNjYzNGU3OTI5NTQxZUMyMzE4ZjNkQ0Y3ZSIsImFtb3VudCI6IjEwMDAwMDAiLCJwYXlUbyI6IjB4NjJEZTNhQjIwRWU1RWMxYzkxMjk2N2E5OWYxNGNDOGU1NDlkRWRkYiIsIm1heFRpbWVvdXRTZWNvbmRzIjozMDAsImV4dHJhIjp7Im5hbWUiOiJVU0RDIiwidmVyc2lvbiI6IjIifX1dfQ==",
-              "www-authenticate": "Payment id="H_F15q4vkUU99HS3XoJDog91WWAt-9xTly9VXcizlnQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ", Payment id="UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "www-authenticate": "Payment id="Q-jVmbMXydjcU5HMXbh7O3yoLD6P_riIwitQni6u48s", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ", Payment id="dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             },
             "message": "Payment verification failed: card declined.",
             "refusedBy": "mpp",
@@ -4069,8 +4069,8 @@ exports[`verify: mpp card, then refuse, settle 1`] = `
                 },
               ],
               "challenges": [
-                "Payment id="H_F15q4vkUU99HS3XoJDog91WWAt-9xTly9VXcizlnQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
-                "Payment id="UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+                "Payment id="Q-jVmbMXydjcU5HMXbh7O3yoLD6P_riIwitQni6u48s", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+                "Payment id="dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
               ],
               "error": "Payment verification failed: card declined.",
               "resource": ‹x402 resource›,
@@ -4078,7 +4078,7 @@ exports[`verify: mpp card, then refuse, settle 1`] = `
             },
             "headers": {
               "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwiZXJyb3IiOiJQYXltZW50IHZlcmlmaWNhdGlvbiBmYWlsZWQ6IGNhcmQgZGVjbGluZWQuIiwicmVzb3VyY2UiOnsidXJsIjoiaHR0cDovL3Rlc3QubG9jYWwvb3JkZXJzLzEiLCJkZXNjcmlwdGlvbiI6IiIsIm1pbWVUeXBlIjoiYXBwbGljYXRpb24vanNvbiJ9LCJhY2NlcHRzIjpbeyJzY2hlbWUiOiJleGFjdCIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJhc3NldCI6IjB4MDM2Q2JENTM4NDJjNTQyNjYzNGU3OTI5NTQxZUMyMzE4ZjNkQ0Y3ZSIsImFtb3VudCI6IjEwMDAwMDAiLCJwYXlUbyI6IjB4NjJEZTNhQjIwRWU1RWMxYzkxMjk2N2E5OWYxNGNDOGU1NDlkRWRkYiIsIm1heFRpbWVvdXRTZWNvbmRzIjozMDAsImV4dHJhIjp7Im5hbWUiOiJVU0RDIiwidmVyc2lvbiI6IjIifX1dfQ==",
-              "www-authenticate": "Payment id="H_F15q4vkUU99HS3XoJDog91WWAt-9xTly9VXcizlnQ", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ", Payment id="UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBweF9ub25jZSI6IjB4MDI0Nzk4YmJkNTI1ZGQzZDAxNDE2ZjEwODNiMzdkM2JmYWI1NjQ0MTI3ZDcxZmJmZmJiYjhkZWM3OTQ5N2ZjMiIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
+              "www-authenticate": "Payment id="Q-jVmbMXydjcU5HMXbh7O3yoLD6P_riIwitQni6u48s", realm="test.local", method="test", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ", Payment id="dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM", realm="test.local", method="card", intent="charge", request="eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJyZWNpcGllbnQiOiJhY2N0XzEifQ", expires="2026-01-01T00:05:00.000Z", opaque="eyJfbXBwX25vbmNlIjoiQWtlWXU5VWwzVDBCUVc4UWc3TjlPdyIsIl9tcHB4X3Njb3BlIjoiUE9TVCAvb3JkZXJzLzEifQ"",
             },
             "message": "Payment verification failed: card declined.",
             "refusedBy": "mpp",
@@ -4112,7 +4112,7 @@ exports[`verify: mpp card, then settle 1`] = `
             },
             "meta": {
               "org.paymentauth/receipt": {
-                "challengeId": "UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE",
+                "challengeId": "dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM",
                 "method": "card",
                 "reference": "pi_1",
                 "status": "success",
@@ -4153,7 +4153,7 @@ exports[`verify: mpp card, then settle, settle 1`] = `
             },
             "meta": {
               "org.paymentauth/receipt": {
-                "challengeId": "UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE",
+                "challengeId": "dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM",
                 "method": "card",
                 "reference": "pi_1",
                 "status": "success",
@@ -4173,7 +4173,7 @@ exports[`verify: mpp card, then settle, settle 1`] = `
             },
             "meta": {
               "org.paymentauth/receipt": {
-                "challengeId": "UJKTfgsKE523D74Gth6OTeQRDIWKVPJ1IKQ2rv-GuNE",
+                "challengeId": "dI-_r82Vpcjf2vRs40777YJ_GEw0FHUCOczintAi2CM",
                 "method": "card",
                 "reference": "pi_1",
                 "status": "success",
@@ -4320,7 +4320,7 @@ exports[`verify: mpp test, then settle 1`] = `
             },
             "meta": {
               "org.paymentauth/receipt": {
-                "challengeId": "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8",
+                "challengeId": "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs",
                 "method": "test",
                 "reference": "tx-1",
                 "status": "success",
@@ -4365,7 +4365,7 @@ exports[`verify: mpp test, then settle, settle 1`] = `
             },
             "meta": {
               "org.paymentauth/receipt": {
-                "challengeId": "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8",
+                "challengeId": "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs",
                 "method": "test",
                 "reference": "tx-1",
                 "status": "success",
@@ -4385,7 +4385,7 @@ exports[`verify: mpp test, then settle, settle 1`] = `
             },
             "meta": {
               "org.paymentauth/receipt": {
-                "challengeId": "3o7JL1xtSFMvv_ntH07YHM8Rl5-1goGQLfXAzaXBAF8",
+                "challengeId": "BV5K-QxhMWQTsBSmbBzUwIMITw-NM-CfsCTT1oZSDcs",
                 "method": "test",
                 "reference": "tx-1",
                 "status": "success",

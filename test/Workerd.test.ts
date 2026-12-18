@@ -10,7 +10,7 @@
  */
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Match, Order, Schema } from "effect"
-import { Miniflare } from "miniflare"
+import { Miniflare, type Request, Response } from "miniflare"
 import { build } from "rolldown"
 
 const TRANSACTION = "0x8e61f19d451b99adbb05deaf8536c674e3a01da170b76fceadf10101c6a3ee75"
@@ -59,11 +59,20 @@ const worker = (facilitator: ReturnType<typeof makeFacilitator>) =>
       })
 
       return new Miniflare({
-        modules: true,
-        script: bundle.output[0].code,
-        compatibilityDate: "2026-01-01",
-        bindings: { FACILITATOR: "http://facilitator.test" },
-        outboundService: facilitator.fetch
+        workers: [
+          {
+            config: {
+              name: "worker",
+              compatibilityDate: "2026-01-01",
+              manifest: {
+                mainModule: "worker.js",
+                modules: { "worker.js": { type: "esm", contents: bundle.output[0].code } }
+              },
+              env: { FACILITATOR: { type: "text", value: "http://facilitator.test" } }
+            },
+            dev: { outboundService: { type: "fetcher", handler: facilitator.fetch } }
+          }
+        ]
       })
     }),
     (mf) => Effect.promise(() => mf.dispose())

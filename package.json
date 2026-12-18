@@ -68,24 +68,24 @@
   },
   "peerDependencies": {
     "effect": "^4.0.0",
-    "mppx": "^0.21.1"
+    "mppx": "^0.23.5"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.73.2",
-    "@effect/vitest": "4.1.5",
-    "@oxlint/plugins": "1.94.0",
+    "@effect/tsgo": "0.78.0",
+    "@effect/vitest": "4.2.1",
+    "@oxlint/plugins": "1.97.0",
     "@types/bun": "^1.4.5",
-    "@x402/core": "2.29.0",
-    "@x402/evm": "2.29.0",
-    "effect": "4.1.5",
-    "miniflare": "4.20260730.0",
-    "mppx": "0.21.1",
-    "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2007",
-    "tsdown": "^0.23.7",
-    "typescript": "^7.0.2",
-    "viem": "^2.58.2",
-    "vitest": "^5.1.1"
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
+    "effect": "4.2.1",
+    "miniflare": "5.20261216.0",
+    "mppx": "0.23.5",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "tsdown": "^0.23.10",
+    "typescript": "7.0.2",
+    "viem": "^2.58.14",
+    "vitest": "^5.1.2"
   },
   "peerDependenciesMeta": {
     "mppx": {

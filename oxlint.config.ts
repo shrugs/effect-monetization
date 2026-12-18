@@ -14,6 +14,10 @@ export default defineConfig({
     ...Object.fromEntries(effectTsgoRules.map((rule) => [rule, "error"])),
     "effecttsgo/missing-pipeable-signature": "off",
     "effecttsgo/unstable-api-usage": "off",
+    // Services expose `make` and `layer` as statics (anti-slop-effect/require-service-make-layer); they are public API.
+    "effecttsgo/no-static-layer-on-service": "off",
+    // A style preference for `x.pipe(f)` over `f(x)`; the codebase uses both, choosing whichever reads better.
+    "effecttsgo/missed-pipeable-opportunity": "off",
 
     "oxc/no-accumulating-spread": "error",
     "anti-slop/max-ternary-depth": ["error", { maxDepth: 2 }],
