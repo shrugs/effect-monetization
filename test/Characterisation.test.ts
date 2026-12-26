@@ -117,6 +117,8 @@ const world = {
   calls: Arr.empty<Json>(),
   /** The fake MPP methods refuse to settle. */
   failSettlement: false,
+  /** The fake MPP method sends its payment and never learns whether it landed. */
+  unknownSettlement: false,
   /** The facilitator's next answers to `/verify` and to `/settle`; once they run out, it takes the payment. */
   verify: Arr.empty<Answer>(),
   settle: Arr.empty<Answer>()
@@ -127,6 +129,7 @@ const reset = () => {
   world.logs = []
   world.calls = []
   world.failSettlement = false
+  world.unknownSettlement = false
   world.verify = []
   world.settle = []
 }
@@ -195,6 +198,10 @@ const testMethod = Method.toServer(chargeMethod("test"), {
 
     if (world.failSettlement) throw new Errors.VerificationFailedError({ reason: "insufficient funds" })
 
+    if (world.unknownSettlement) {
+      throw new Errors.BroadcastOutcomeUnknownError({ cause: new Error("rpc timeout"), transactionHash: "0x1234" })
+    }
+
     return receiptOf("test", "tx-1")
   }
 })
@@ -203,7 +210,7 @@ const testMethod = Method.toServer(chargeMethod("test"), {
 const cardMethod = Method.toServer(chargeMethod("card"), {
   defaults,
   canOffer: ({ request }) => BigInt(request.amount) >= 500_000n,
-  verify: async () => {
+  broadcast: async () => {
     world.events.push("card-verify")
 
     if (world.failSettlement) throw new Errors.VerificationFailedError({ reason: "card declined" })
@@ -1064,6 +1071,22 @@ scenario("mcp: mpp credential for another order", async () => call("order", { id
 scenario("mcp: mpp credential for another tool", async () => call("order", order, await mcpMpp("mint", order)))
 
 scenario("mcp: mpp malformed credential", () => call("order", order, { [MppMcp.credentialMetaKey]: { nope: 1 } }))
+
+scenario("mcp: mpp outcome unknown", async () => {
+  const meta = await mcpMpp("order", order)
+
+  world.unknownSettlement = true
+
+  return call("order", order, meta)
+})
+
+scenario("mcp settleAfter: mpp outcome unknown", async () => {
+  const meta = await mcpMpp("mint", order)
+
+  world.unknownSettlement = true
+
+  return call("mint", order, meta)
+})
 
 scenario("mcp: x402 paid", async () => call("order", order, await mcpX402("order", order)))
 

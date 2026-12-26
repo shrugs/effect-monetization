@@ -3,49 +3,57 @@ import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiMiddleware, HttpApiSchema } from "effect/http-api"
 
 import { Carrier, Monetization, Paid, PaymentRequired, type Price } from "./index.ts"
-import { challengeOf, defined, privateCacheControl } from "./internal.ts"
+import { challengeOf, defined, privateCacheControl, PROBLEM_JSON } from "./internal.ts"
 
 /** Endpoint annotation that puts a price on it: `HttpApiEndpoint.post(...).annotate(Charge, { amount: "0.002" })`. */
 export class Charge extends Context.Service<Charge, Price>()("effect-monetization/http-api/Charge") {}
 
+const responseOf = (contentType: string) =>
+  PaymentRequired.pipe(
+    HttpApiSchema.encodeToWithHeaders(
+      {
+        body: Schema.Struct({
+          message: Schema.String,
+          refusedBy: Schema.NullOr(Schema.String),
+          data: Schema.Record(Schema.String, Schema.Json)
+        })
+          .annotate({ httpApiStatus: 402 })
+          .pipe(HttpApiSchema.asJson({ contentType })),
+        headers: {
+          "www-authenticate": Schema.optionalKey(Schema.String),
+          "payment-required": Schema.optionalKey(Schema.String)
+        }
+      },
+      {
+        decode: ({ body, headers }) => PaymentRequired.make({ ...body, headers: defined(headers) }),
+        encode: (error) => ({
+          body: challengeOf(error).body,
+          headers: defined({
+            "www-authenticate": error.headers["www-authenticate"],
+            "payment-required": error.headers["payment-required"]
+          })
+        })
+      }
+    )
+  )
+
 /**
- * `PaymentRequired` as generated clients and OpenAPI see it; the error of `Payment`. A client decodes the two rails'
+ * `PaymentRequired` as generated clients and OpenAPI see it; an error of `Payment`. A client decodes the two rails'
  * challenge headers named here; every rail's challenge is also in `data`.
  */
-export const PaymentRequiredResponse = PaymentRequired.pipe(
-  HttpApiSchema.encodeToWithHeaders(
-    {
-      body: Schema.Struct({
-        message: Schema.String,
-        refusedBy: Schema.NullOr(Schema.String),
-        data: Schema.Record(Schema.String, Schema.Json)
-      }).annotate({ httpApiStatus: 402 }),
-      headers: {
-        "www-authenticate": Schema.optionalKey(Schema.String),
-        "payment-required": Schema.optionalKey(Schema.String)
-      }
-    },
-    {
-      decode: ({ body, headers }) => PaymentRequired.make({ ...body, headers: defined(headers) }),
-      encode: (error) => ({
-        body: challengeOf(error).body,
-        headers: defined({
-          "www-authenticate": error.headers["www-authenticate"],
-          "payment-required": error.headers["payment-required"]
-        })
-      })
-    }
-  )
-)
+export const PaymentRequiredResponse = responseOf("application/json")
+
+/** `PaymentRequired` for a payment whose outcome is unknown, answered as problem details; an error of `Payment`. */
+export const PaymentOutcomeUnknownResponse = responseOf(PROBLEM_JSON)
 
 /**
  * Charges every endpoint annotated with `Charge`; others pass through. The payment is taken before the handler runs,
  * which reads it as `Paid`, so the client pays even if the handler then fails; every response, a failure included,
- * carries the receipt. Without a valid credential the handler doesn't run and the client gets a `PaymentRequired`;
- * any other payment failure is a 5xx.
+ * carries the receipt. Without a valid credential, or when the payment's outcome is unknown, the handler doesn't run
+ * and the client gets a `PaymentRequired`; any other payment failure is a 5xx.
  */
 export class Payment extends HttpApiMiddleware.Service<Payment>()("effect-monetization/http-api/Payment", {
-  error: PaymentRequiredResponse
+  error: [PaymentRequiredResponse, PaymentOutcomeUnknownResponse]
 }) {
   static readonly make = Effect.gen(function* () {
     const monetization = yield* Monetization

@@ -2,7 +2,16 @@ import { Array, Cause, Config, Effect, type Layer, Option, Redacted, Schema, Str
 import { Challenge, Credential, Errors, Mcp, Receipt } from "mppx"
 import { Mppx, type Transport } from "mppx/server"
 
-import { Carrier, Monetization, type Offer, type Pending, type Price, type Rail, Refused } from "../index.ts"
+import {
+  Carrier,
+  Monetization,
+  type Offer,
+  OutcomeUnknown,
+  type Pending,
+  type Price,
+  type Rail,
+  Refused
+} from "../index.ts"
 import { decimalsOf, defined } from "../internal.ts"
 import { chargeHandler, chargeRequest } from "./mppx.ts"
 
@@ -114,20 +123,45 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
       })
   })
 
-  // A rejected credential is a `PaymentError`, so a refusal; anything else (an RPC failure, a bug) is logged and
-  // is a defect, so a 5xx.
+  // A rejected credential is a `PaymentError`, so a refusal; anything else (an RPC failure, a bug, a payment that may
+  // still land) is logged.
   const attempt = <A>(run: () => Promise<A>) =>
     Effect.tryPromise({
       try: run,
       catch: (cause) =>
-        cause instanceof Errors.PaymentError ? Refused.make({ reason: cause.message }) : new Cause.UnknownError(cause)
+        cause instanceof Errors.PaymentError && !(cause instanceof Errors.PaymentOutcomeUnknownError)
+          ? Refused.make({ reason: cause.message })
+          : new Cause.UnknownError(cause)
     }).pipe(
-      Effect.catchTag("UnknownError", (error) =>
-        Effect.logError("effect-monetization: payment verification failed", error.cause).pipe(
-          Effect.andThen(Effect.die(error.cause))
-        )
+      Effect.tapErrorTag("UnknownError", (error) =>
+        Effect.logError("effect-monetization: payment verification failed", error.cause)
       )
     )
+
+  /**
+   * What a failure to settle `credential` is: a defect, so a 5xx, unless the payment was sent and may still land. That
+   * is answered as mppx's own server does, with its problem and no challenge.
+   */
+  const unsettled = (credential: string, { challenge }: Credential.Credential, { cause }: Cause.UnknownError) => {
+    const unknown =
+      cause instanceof Errors.BroadcastOutcomeUnknownError
+        ? new Errors.PaymentOutcomeUnknownError({
+            cause,
+            challenge,
+            credential,
+            transactionHash: cause.transactionHash
+          })
+        : cause
+
+    return unknown instanceof Errors.PaymentOutcomeUnknownError
+      ? Effect.fail(
+          OutcomeUnknown.make({
+            reason: unknown.message,
+            data: { challenges: [], problem: unknown.toProblemDetails(challenge.id) }
+          })
+        )
+      : Effect.die(cause)
+  }
 
   const verify = Effect.fn("Mpp.verify")(function* (price: Price, carrier: Carrier, settling: boolean) {
     yield* exact(price)
@@ -162,10 +196,13 @@ const make = Effect.fnUntraced(function* (options: MppOptions) {
     // mppx validates a credential without spending it or writing replay state, where the method can (Tempo); a method
     // that can't (Stripe's SPT, which only charges) is checked when it settles. Settling validates again.
     if (!settling && Array.some(matching, (method) => method.validate !== undefined)) {
-      yield* attempt(() => mppx.validateCredential(credential, verifyOptions))
+      yield* attempt(() => mppx.validateCredential(credential, verifyOptions)).pipe(
+        Effect.catchTag("UnknownError", (error) => Effect.die(error.cause))
+      )
     }
 
     const settle = attempt(() => mppx.broadcastCredential(credential, verifyOptions)).pipe(
+      Effect.catchTag("UnknownError", (error) => unsettled(credential, parsed, error)),
       Effect.map((receipt) => ({
         rail: "mpp",
         method: receipt.method,

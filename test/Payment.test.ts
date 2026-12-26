@@ -25,6 +25,8 @@
  * - an amount with more decimals than an asset holds is truncated (x402) or rounded (an MPP method) instead of failing;
  * - trailing zeros past the asset's decimals (`"1.5000000"`) are refused although the amount is exact;
  * - `"$5"` compiles as an amount;
+ * - a payment that may still land is answered with a challenge, so the client pays twice, or without mppx's problem, so
+ *   its client doesn't send the credential again;
  * - `Payment` added to one endpoint, not the API, doesn't charge it, or charges the API's other endpoints.
  */
 import { assert, describe, it } from "@effect/vitest"
@@ -44,12 +46,29 @@ import {
   Schema,
   String as Str
 } from "effect"
-import { Etag, FetchHttpClient, HttpPlatform, HttpRouter, HttpServerResponse } from "effect/http"
-import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/http-api"
+import {
+  Etag,
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpPlatform,
+  HttpRouter,
+  HttpServerResponse
+} from "effect/http"
+import {
+  HttpApi,
+  HttpApiBuilder,
+  HttpApiClient,
+  HttpApiEndpoint,
+  HttpApiError,
+  HttpApiGroup,
+  OpenApi
+} from "effect/http-api"
 import { Challenge, Credential, Errors, Method, Receipt, z } from "mppx"
+import { Mppx as MppxClient } from "mppx/client"
 
 import { Charge, Payment } from "../src/http-api.ts"
-import { type Amount, Carrier, Monetization, type Price } from "../src/index.ts"
+import { type Amount, Carrier, Monetization, PaymentRequired, type Price } from "../src/index.ts"
 import { MppOpenApi } from "../src/mpp-openapi.ts"
 import { Mpp } from "../src/mpp.ts"
 import { X402 } from "../src/x402.ts"
@@ -88,6 +107,8 @@ const makeLedger = () => ({
   events: Array.of<string>(),
   failSettlement: false,
   crashSettlement: false,
+  /** How many of the next broadcasts are sent without learning whether they landed. */
+  unknownSettlements: 0,
   /** Levels of what was logged while serving. */
   logs: Array.of<string>(),
   /** What the validating method's broadcast waits for before settling. */
@@ -109,6 +130,11 @@ const settle = (ledger: Ledger) => {
   ledger.events.push("broadcast")
 
   if (ledger.crashSettlement) throw new Error("rpc timeout")
+
+  if (ledger.unknownSettlements > 0) {
+    ledger.unknownSettlements--
+    throw new Errors.BroadcastOutcomeUnknownError({ cause: new Error("rpc timeout"), transactionHash: "0x1234" })
+  }
 
   if (ledger.failSettlement) throw new Errors.VerificationFailedError({ reason: "insufficient funds" })
 
@@ -142,7 +168,7 @@ const validatingMethod = (ledger: Ledger) =>
 const cardMethod = Method.toServer(chargeMethod("card"), {
   defaults,
   canOffer: ({ request }) => BigInt(request.amount) >= 500_000n,
-  verify: async () =>
+  broadcast: async () =>
     Receipt.from({
       method: "card",
       reference: "pi_1",
@@ -385,6 +411,95 @@ describe("Payment", () => {
       assert.isNull(response.headers.get("payment-receipt"))
       assert.deepStrictEqual(ledger.events, ["validate", "broadcast"])
       assert.deepStrictEqual(ledger.logs, ["Error"])
+    })
+  )
+
+  it.effect("answers a payment that may still land with mppx's problem and no challenge", () =>
+    withServer(async (fetch, ledger) => {
+      ledger.unknownSettlements = 1
+      const response = await paid(fetch, "/paid", "good")
+      assert.strictEqual(response.status, 402)
+      assert.strictEqual(response.headers.get("content-type"), "application/problem+json")
+      assert.strictEqual(response.headers.get("cache-control"), "no-store")
+      assert.isNull(response.headers.get("www-authenticate"))
+      const body = await response.json()
+      assert.strictEqual(body.type, "https://paymentauth.org/problems/payment-outcome-unknown")
+      assert.strictEqual(body.status, 402)
+      assert.deepStrictEqual(body.data.challenges, [])
+      assert.deepStrictEqual(ledger.events, ["validate", "broadcast"])
+      assert.deepStrictEqual(ledger.logs, ["Error"])
+    })
+  )
+
+  it.effect("is sent the same credential again by mppx's client when the outcome is unknown", () =>
+    withServer(async (fetch, ledger) => {
+      ledger.unknownSettlements = 1
+      const sent = Array.of<string | null>()
+      let created = 0
+
+      const client = MppxClient.create({
+        methods: [
+          Method.toClient(testCharge, {
+            createCredential: async ({ challenge }) => {
+              created++
+
+              return Credential.serialize(Credential.from({ challenge, payload: { token: "good" } }))
+            }
+          })
+        ],
+        polyfill: false,
+        requireHttps: false,
+        fetch: Object.assign(
+          (input: RequestInfo | URL, init?: RequestInit) => {
+            const request = new Request(input, init)
+            sent.push(request.headers.get("authorization"))
+
+            return fetch(new URL(request.url).pathname, { method: request.method, headers: request.headers })
+          },
+          { preconnect: globalThis.fetch.preconnect }
+        )
+      })
+
+      const response = await client.fetch("http://test.local/paid", { method: "POST" })
+      assert.strictEqual(response.status, 200)
+      assert.strictEqual(Receipt.fromResponse(response).reference, "tx-1")
+      assert.strictEqual(created, 1)
+      assert.strictEqual(sent.length, 3)
+      assert.isNotNull(sent[1])
+      assert.strictEqual(sent[1], sent[2])
+      assert.deepStrictEqual(ledger.events, ["validate", "broadcast", "validate", "broadcast", "handler"])
+    })
+  )
+
+  it.effect("is a PaymentRequired to a generated client, unpaid or with an unknown outcome", () =>
+    withServer(async (fetch, ledger) => {
+      ledger.unknownSettlements = 1
+      const authorization = pay(await fetch("/paid"), "good")
+
+      const required = (headers: Record<string, string>) =>
+        HttpApiClient.make(Api, {
+          baseUrl: "http://test.local",
+          transformClient: HttpClient.mapRequest(HttpClientRequest.setHeaders(headers))
+        }).pipe(
+          Effect.flatMap((client) => Effect.flip(client.tools.paid())),
+          Effect.provide(FetchHttpClient.layer),
+          Effect.provideService(
+            FetchHttpClient.Fetch,
+            // SAFETY: FetchHttpClient only calls its fetch; bun's `fetch.preconnect`, which this lacks, is never read.
+            ((input: RequestInfo | URL, init?: RequestInit) =>
+              fetch(new URL(new Request(input, init).url).pathname, init)) as typeof globalThis.fetch
+          ),
+          Effect.runPromise
+        )
+
+      const unpaid = await required({})
+      assert.instanceOf(unpaid, PaymentRequired)
+      assert.property(unpaid.headers, "www-authenticate")
+      const unknown = await required({ authorization })
+      assert.instanceOf(unknown, PaymentRequired)
+      assert.strictEqual(unknown.refusedBy, "mpp")
+      assert.deepStrictEqual(unknown.headers, {})
+      assert.property(unknown.data, "problem")
     })
   )
 

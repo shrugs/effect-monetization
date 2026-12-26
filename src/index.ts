@@ -77,10 +77,20 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
   reason: Schema.String
 }) {}
 
+/**
+ * A rail took a payment and can't tell whether it landed; `reason` is for the payer. It may still settle, so no rail
+ * offers a challenge, which would invite paying twice: the payer can only send the same credential again. `data` is
+ * the 402's data, whose `problem` (RFC 9457 problem details) says so.
+ */
+export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown, { readonly brand: unique symbol }>()(
+  "OutcomeUnknown",
+  { reason: Schema.String, data: Schema.Record(Schema.String, Schema.Json) }
+) {}
+
 /** A credential a rail has checked and not yet taken: nothing is charged until `settle` runs. */
 export interface Pending {
   /** Takes the payment. It can still be refused (a token spent elsewhere meanwhile, a card declined). */
-  readonly settle: Effect.Effect<Settlement, Refused>
+  readonly settle: Effect.Effect<Settlement, Refused | OutcomeUnknown>
 }
 
 /** A payment protocol. Rails register with `Monetization`; each reads only its own credential off a carrier. */
@@ -100,6 +110,9 @@ export interface Rail {
 /**
  * Pay with one of the offers and retry. `headers` and `data` merge every open rail's challenge; `refusedBy` names
  * the rail that turned a carried credential down, for the reason in `message`, and is `null` when none was carried.
+ *
+ * With a `problem` in `data`, that rail can't tell whether the payment landed: there is no offer, and the payer can
+ * only send the same credential again.
  */
 export class PaymentRequired extends Schema.TaggedError<PaymentRequired, { readonly brand: unique symbol }>()(
   "PaymentRequired",
@@ -121,7 +134,7 @@ export interface Verification {
   readonly rail: string
   /**
    * Takes the payment, once: running it again answers the same receipt. A rail that refuses it now fails it with a
-   * `PaymentRequired` with fresh challenges, as an unpaid call is.
+   * `PaymentRequired` with fresh challenges, as an unpaid call is, or without any when its outcome is unknown.
    */
   readonly settle: Effect.Effect<Receipt, PaymentRequired>
 }
@@ -191,7 +204,11 @@ const make = Effect.sync(() => {
 
       if (Option.isSome(pending)) {
         const settle = pending.value.settle.pipe(
-          Effect.catch(refused),
+          Effect.catchTags({
+            Refused: refused,
+            OutcomeUnknown: ({ reason, data }) =>
+              Effect.fail(PaymentRequired.make({ message: reason, refusedBy: rail.name, headers: {}, data }))
+          }),
           Effect.flatMap((settled) => Effect.map(plain(settled.meta), (meta): Receipt => ({ ...settled, meta }))),
           // Once started, the payment may land, so a client disconnect must not abandon it.
           Effect.uninterruptible
@@ -232,8 +249,8 @@ export class Monetization extends Context.Service<
     readonly register: (rail: Rail) => Effect.Effect<void>
     /**
      * Takes the payment the carrier's credential makes for `price`, before the work it pays for. No credential, or
-     * one a rail refuses, is a `PaymentRequired` with fresh challenges. A failure that isn't the payer's (an RPC
-     * error, a bug) is a defect.
+     * one a rail refuses, is a `PaymentRequired` with fresh challenges; a payment that may have landed is one
+     * without any. A failure that isn't the payer's (an RPC error, a bug) is a defect.
      */
     readonly pay: (price: Price, carrier: Carrier) => Effect.Effect<Receipt, PaymentRequired>
     /**

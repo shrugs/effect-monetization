@@ -1,6 +1,6 @@
 {
   "name": "effect-monetization",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Charge for Effect HttpApi endpoints, MCP tools and plain Requests over MPP and x402",
   "license": "MIT",
   "author": "Matt Condon (shrugs)",
@@ -68,23 +68,23 @@
   },
   "peerDependencies": {
     "effect": "^4.0.0",
-    "mppx": "^0.23.5"
+    "mppx": "^0.24.2"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.78.0",
-    "@effect/vitest": "4.2.1",
-    "@oxlint/plugins": "1.97.0",
-    "@types/bun": "^1.4.5",
-    "@x402/core": "2.34.0",
-    "@x402/evm": "2.34.0",
-    "effect": "4.2.1",
-    "miniflare": "5.20261216.0",
-    "mppx": "0.23.5",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "tsdown": "^0.23.10",
-    "typescript": "7.0.2",
-    "viem": "^2.58.14",
+    "@effect/tsgo": "0.80.0",
+    "@effect/vitest": "4.2.2",
+    "@oxlint/plugins": "1.99.0",
+    "@types/bun": "^1.5.0",
+    "@x402/core": "2.35.0",
+    "@x402/evm": "2.35.0",
+    "effect": "4.2.2",
+    "miniflare": "5.20261217.1",
+    "mppx": "0.24.2",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "tsdown": "^0.23.13",
+    "typescript": "7.1.2",
+    "viem": "^2.58.15",
     "vitest": "^5.1.2"
   },
   "peerDependenciesMeta": {

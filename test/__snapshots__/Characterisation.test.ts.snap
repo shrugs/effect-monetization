@@ -2272,6 +2272,39 @@ exports[`mcp settleAfter: mpp bad token 1`] = `
 }
 `;
 
+exports[`mcp settleAfter: mpp outcome unknown 1`] = `
+{
+  "calls": [],
+  "events": [
+    "validate",
+    "handler",
+    "validate",
+    "broadcast",
+  ],
+  "logs": [],
+  "result": {
+    "error": {
+      "code": -32043,
+      "data": {
+        "challenges": [],
+        "httpStatus": 402,
+        "problem": {
+          "challengeId": "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU",
+          "code": "payment_outcome_unknown",
+          "detail": "Payment outcome is unknown after sending a credential for challenge "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU". Do not blindly retry.",
+          "status": 402,
+          "title": "Payment Outcome Unknown",
+          "type": "https://paymentauth.org/problems/payment-outcome-unknown",
+        },
+      },
+      "message": "Payment outcome is unknown after sending a credential for challenge "qtC4lKifZiykIBf_4Z6ROlUTG4FDLxueVZL3jh6Q3RU". Do not blindly retry.",
+    },
+    "id": 1,
+    "jsonrpc": "2.0",
+  },
+}
+`;
+
 exports[`mcp settleAfter: mpp settle refused, handler die 1`] = `
 {
   "calls": [],
@@ -3519,6 +3552,37 @@ exports[`mcp: mpp malformed credential 1`] = `
         },
       },
       "message": "Malformed payment credential",
+    },
+    "id": 1,
+    "jsonrpc": "2.0",
+  },
+}
+`;
+
+exports[`mcp: mpp outcome unknown 1`] = `
+{
+  "calls": [],
+  "events": [
+    "validate",
+    "broadcast",
+  ],
+  "logs": [],
+  "result": {
+    "error": {
+      "code": -32043,
+      "data": {
+        "challenges": [],
+        "httpStatus": 402,
+        "problem": {
+          "challengeId": "HDvqOxouC67-h4k_-5O8Ln5t6EN36qr6woVDyDB_ppE",
+          "code": "payment_outcome_unknown",
+          "detail": "Payment outcome is unknown after sending a credential for challenge "HDvqOxouC67-h4k_-5O8Ln5t6EN36qr6woVDyDB_ppE". Do not blindly retry.",
+          "status": 402,
+          "title": "Payment Outcome Unknown",
+          "type": "https://paymentauth.org/problems/payment-outcome-unknown",
+        },
+      },
+      "message": "Payment outcome is unknown after sending a credential for challenge "HDvqOxouC67-h4k_-5O8Ln5t6EN36qr6woVDyDB_ppE". Do not blindly retry.",
     },
     "id": 1,
     "jsonrpc": "2.0",

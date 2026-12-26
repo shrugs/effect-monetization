@@ -31,7 +31,7 @@ const cards =
   STRIPE_SECRET_KEY === undefined || STRIPE_NETWORK_ID === undefined
     ? []
     : [
-        stripe.charge({
+        stripe.spt({
           secretKey: STRIPE_SECRET_KEY,
           networkId: STRIPE_NETWORK_ID,
           paymentMethodTypes: ["card", "link"],

@@ -29,7 +29,7 @@ const Payments = Layer.mergeAll(
 ).pipe(Layer.provideMerge(Monetization.layer))
 ```
 
-- `Mpp.layer` takes the options of mppx's `Mppx.create`, except `transport` (it is always HTTP), and `secretKey` is a `Redacted` or a `Config` of one. Its methods are mppx's: `tempo.charge` for a Tempo wallet, `stripe.charge` for a card or Link wallet paying by a Stripe [Shared Payment Token](#shared-payment-tokens).
+- `Mpp.layer` takes the options of mppx's `Mppx.create`, except `transport` (it is always HTTP), and `secretKey` is a `Redacted` or a `Config` of one. Its methods are mppx's: `tempo.charge` for a Tempo wallet, `stripe.spt` for a card or Link wallet paying by a Stripe [Shared Payment Token](#shared-payment-tokens).
 - `X402.layer` charges a network's dollar stablecoin (USDC on most) by x402's `exact` scheme on an EVM chain. It needs no x402 package: the facilitator verifies and settles over Effect's `HttpClient`, so provide one (`FetchHttpClient.layer`).
 - For a facilitator that needs credentials (Coinbase CDP's, for Base mainnet), `facilitator.headers` is an Effect of each call's headers: `(operation) => Effect.succeed({ authorization: "Bearer …" })`. `e2e/cdp.ts` shows CDP's: its URL and the JWT it wants signed for each call.
 
@@ -55,7 +55,7 @@ import { stripe, tempo } from "mppx/server"
 
 const methods = [
   tempo.charge({ recipient: "0x…" }),
-  stripe.charge({
+  stripe.spt({
     secretKey: "sk_…",
     networkId: "profile_…",
     paymentMethodTypes: ["card", "link"],
@@ -81,7 +81,7 @@ Each method's challenge carries its own amount, and a credential is verified at 
 
 ### Shared Payment Tokens
 
-`stripe.charge` is paid by a Stripe [Shared Payment Token](https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens) (SPT): the payer's wallet (Link, through [`link-cli mpp pay`](https://docs.stripe.com/payments/machine/mpp), or any agent that issues SPTs) grants your Stripe profile a token for the challenge's amount and sends it as the credential. Settling it creates a PaymentIntent, whose id is `Paid.reference`; `Paid.payer` is `null`, since an SPT doesn't name its payer.
+`stripe.spt` is paid by a Stripe [Shared Payment Token](https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens) (SPT): the payer's wallet (Link, through [`link-cli mpp pay`](https://docs.stripe.com/payments/machine/mpp), or any agent that issues SPTs) grants your Stripe profile a token for the challenge's amount and sends it as the credential. Settling it creates a PaymentIntent, whose id is `Paid.reference`; `Paid.payer` is `null`, since an SPT doesn't name its payer.
 
 - `networkId` is your [Stripe profile](https://dashboard.stripe.com/profiles)'s id, which the payer grants the token to: `profile_…`, or `profile_test_…` in a sandbox.
 - `paymentMethodTypes` are what the token may be funded by: `"card"`, `"link"`.
@@ -114,13 +114,17 @@ Endpoints without `Charge` pass through. A request without a credential gets a 4
 `Payment` takes the payment before the handler runs:
 
 1. Without a valid credential the handler doesn't run: a 402 with fresh challenges and, for a refused credential, the reason.
-2. The payment is settled. A failure that isn't the payer's (an RPC error, say) is a 5xx.
+2. The payment is settled. A failure that isn't the payer's (an RPC error, say) is a 5xx, unless the payment [may still land](#unknown-outcomes).
 3. The handler runs and reads the payment as `Paid`. Its `reference` is the transaction, `payer` the paying address and `method` what paid: mppx's method name (such as `"tempo"` or `"stripe"`), or `"x402"` on x402.
 4. The response carries the receipt (`Payment-Receipt` or `PAYMENT-RESPONSE`), whatever the handler answered.
 
 The client pays even if the handler then fails, so a paid handler should fail rarely and refund when it does.
 
 `MppOpenApi.annotate(Api, { methods })` from `effect-monetization/mpp-openapi` documents MPP's `x-payment-info` and the 402 on every priced operation.
+
+### Unknown outcomes
+
+An MPP payment can be sent without the server learning whether it landed (Tempo's RPC times out, say). As mppx's own server does, every adapter then answers a 402 with no challenge on any rail, so nobody is invited to pay twice, and a `payment-outcome-unknown` problem: the body, as `application/problem+json`, over HTTP, and the error data's `problem` over MCP. mppx's clients send the same credential again, which settles the same payment. In your code it is a `PaymentRequired` whose `data` has a `problem`.
 
 ## MCP tools
 
